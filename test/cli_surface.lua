@@ -1,5 +1,5 @@
 --[[
-1.8.3 command surface: JSON, display flags, equals-form options, and progress.
+1.8.4 command surface: JSON, display flags, equals-form options, and progress.
 
 Author:
     WaterRun
@@ -59,7 +59,7 @@ assert(err == "")
 assert_contains(out, '"schema_version":1')
 assert_contains(out, '"command":"version"')
 assert_contains(out, '"ok":true')
-assert_contains(out, '"version":"1.8.3"')
+assert_contains(out, '"version":"1.8.4"')
 assert(not out:find("\27[", 1, true))
 
 code, out, err = run_cli("luainstaller", { "version", "--format=json" })
@@ -142,7 +142,7 @@ assert(encoded:find('"ok":true', 1, true))
 assert(encoded:find('"b\\"c"', 1, true))
 
 local version = require("luainstaller").VERSION
-assert(version == "1.8.3")
+assert(version == "1.8.4")
 code, out, err = run_cli("luai", { "-v" })
 assert(code == 0 and out == "luai " .. version .. "\n" and err == "", out .. err)
 
@@ -447,6 +447,17 @@ assert(present.visible(string.char(0xB2, 0xBB)) == "\\xB2\\xBB")
 present.raw_high_bytes = true
 assert(present.visible(string.char(0xB2, 0xBB) .. "\27") == string.char(0xB2, 0xBB) .. "\\x1B")
 present.raw_high_bytes = saved_raw_high_bytes
+-- The console path writes UTF-8: ANSI messages are converted, or escaped
+-- when conversion is unavailable, instead of failing the whole write.
+local gbk = "%1 " .. string.char(0xB2, 0xBB, 0xCA, 0xC7)
+assert(present.consoleText("plain 中文", nil) == "plain 中文")
+assert(present.consoleText(gbk, function(value)
+    assert(value == gbk)
+    return true, "%1 不是"
+end) == "%1 不是")
+assert(present.consoleText(gbk, function() return false, "host not loaded" end) == "%1 \\xB2\\xBB\\xCA\\xC7")
+assert(present.consoleText(gbk, function() return true, string.char(0xFF) end) == "%1 \\xB2\\xBB\\xCA\\xC7")
+assert(present.consoleText(gbk, nil) == "%1 \\xB2\\xBB\\xCA\\xC7")
 assert(present.raw_high_bytes == (package.config:sub(1, 1) == "\\"))
 assert(present.fit("中文中文中文", 5) == "中文…")
 assert(type(present.streamIsTTY(1, true)) == "boolean")

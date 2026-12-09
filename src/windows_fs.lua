@@ -72,8 +72,8 @@ function M.readRange(value, offset, count)
         or type(count) ~= "number" or count < 0 or count ~= math.floor(count) or count > 16777216 then
         return nil, "file range is invalid"
     end
-    if count == 0 then return "" end
-    local ok, output = host.call("range", value, string.format("%d", offset), string.format("%d", count))
+    -- %.0f keeps offsets above 2^31 exact on every Lua version.
+    local ok, output = host.call("range", value, string.format("%.0f", offset), string.format("%.0f", count))
     if not ok then return nil, output end
     return output
 end

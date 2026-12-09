@@ -77,6 +77,8 @@ function M.objectMachine(data)
     if data:sub(1, 4) == "\127ELF" then
         local big_endian = data:byte(6) == 2
         local machine = u16(data, 18, big_endian)
+        -- x32 objects are 32-bit ELF with the x86_64 machine; leave them unclassified.
+        if machine == 62 and data:byte(5) == 1 then return nil, "elf" end
         local arch = ELF_MACHINES[machine]
         if arch == "powerpc64" and not big_endian then arch = "powerpc64le" end
         return arch, "elf"
@@ -100,18 +102,46 @@ function M.isArchive(path)
     return head == AR_MAGIC
 end
 
--- Inspect the first object member of an ar archive.
--- Returns a table { arch = string|nil, kind = "coff"|"import"|"elf"|"unknown",
--- member = name } or nil plus an error message.
+local function longName(table_data, offset)
+    if not table_data or offset < 0 or offset >= #table_data then return nil end
+    -- GNU ends names with "/\n", MSVC with a NUL byte.
+    local finish = offset + 1
+    while finish <= #table_data do
+        local byte = table_data:byte(finish)
+        if byte == 47 or byte == 10 or byte == 0 then break end
+        finish = finish + 1
+    end
+    return table_data:sub(offset + 1, finish - 1)
+end
+
+-- True when a COFF object has an .idata$ section (GNU dlltool import members).
+local function hasImportSection(path, object_offset, object)
+    local sections, optional_size = u16le(object, 2), u16le(object, 16)
+    if not sections or sections == 0 or sections > 96 or not optional_size then return false end
+    local table_offset = 20 + optional_size
+    local data = fs.readRange(path, object_offset + table_offset, math.min(sections, 32) * 40)
+    if not data then return false end
+    for index = 0, math.floor(#data / 40) - 1 do
+        if data:sub(index * 40 + 1, index * 40 + 7) == ".idata$" then return true end
+    end
+    return false
+end
+
+-- Inspect an ar archive. Returns { arch = string|nil, kind = "coff"|"import"|
+-- "elf"|"unknown", member = name } or nil plus an error message. An archive is
+-- an import library when any member is a short import record, is named after
+-- a DLL (MSVC), or holds an .idata$ section (GNU dlltool); MSVC import
+-- libraries start with ordinary COFF members, so every member is checked.
 function M.archiveMachine(path)
     local is_archive, err = M.isArchive(path)
     if is_archive == nil then return nil, err end
     if not is_archive then return nil, "not an ar archive" end
     local offset = #AR_MAGIC
+    local first, long_names
     for _ = 1, MAX_ARCHIVE_MEMBERS do
         local header, read_err = fs.readRange(path, offset, AR_HEADER_SIZE)
         if not header then return nil, read_err end
-        if #header == 0 then return { kind = "unknown" } end
+        if #header == 0 then break end
         if #header < AR_HEADER_SIZE or header:sub(59, 60) ~= "`\n" then
             return nil, "malformed ar member header at offset " .. offset
         end
@@ -126,20 +156,28 @@ function M.archiveMachine(path)
         if bsd_name_length then
             name = fs.readRange(path, data_offset, tonumber(bsd_name_length)) or ""
             while name:sub(-1) == "\0" do name = name:sub(1, -2) end
+        elseif name == "//" then
+            long_names = fs.readRange(path, data_offset, math.min(size, 1048576))
+        elseif name:match("^/%d+$") then
+            name = longName(long_names, tonumber(name:sub(2))) or name
         end
         if not SPECIAL_MEMBERS[name] then
+            local member_name = name:gsub("/$", "")
             local object = fs.readRange(path, object_offset, 64)
-            if object and #object >= 20 then
-                local arch, kind = M.objectMachine(object)
-                if kind ~= "unknown" then
-                    return { arch = arch, kind = kind, member = name }
-                end
+            local arch, kind = nil, "unknown"
+            if object and #object >= 20 then arch, kind = M.objectMachine(object) end
+            if kind ~= "unknown" and not first then
+                first = { arch = arch, kind = kind, member = name }
+            end
+            if kind == "import" or member_name:lower():match("%.dll$")
+                or (kind == "coff" and hasImportSection(path, object_offset, object)) then
+                return { arch = arch or (first and first.arch), kind = "import", member = name }
             end
         end
         offset = data_offset + size
         if offset % 2 == 1 then offset = offset + 1 end
     end
-    return { kind = "unknown" }
+    return first or { kind = "unknown" }
 end
 
 -- Architecture of a PE image (exe or dll). Returns arch or nil plus a message.

@@ -86,6 +86,28 @@ local import_library = write("lua55.lib", "!<arch>\n" .. member("/", "x") .. mem
 local import_info = binary_info.archiveMachine(import_library)
 assert(import_info.kind == "import" and import_info.arch == "x86_64")
 
+-- MSVC import libraries start with ordinary COFF members named after the DLL.
+local msvc_import = write("msvc-import.lib", "!<arch>\n" .. member("/", "x") .. member("//", "x")
+    .. member("lua54.dll/", coff_object(0x014c)) .. member("lua54.dll/", import_object(0x014c)))
+local msvc_info = binary_info.archiveMachine(msvc_import)
+assert(msvc_info.kind == "import" and msvc_info.arch == "x86", msvc_info.kind)
+-- Long DLL names live in the "//" member and are referenced as "/offset".
+local long_import = write("long-import.lib", "!<arch>\n" .. member("//", "some_rather_long_name.dll/\n")
+    .. member("/0", coff_object(0x8664)))
+assert(binary_info.archiveMachine(long_import).kind == "import")
+-- GNU dlltool import libraries hold ordinary COFF members with .idata$ sections.
+local function coff_with_section(machine, section)
+    return little(machine, 2) .. little(1, 2) .. string.rep("\0", 12) .. little(0, 2) .. little(0, 2)
+        .. section .. string.rep("\0", 8 - #section) .. string.rep("\0", 32)
+end
+local gnu_import = write("libgdi32.a", "!<arch>\n" .. member("/", "x")
+    .. member("d000001.o/", coff_with_section(0x8664, ".idata$7")))
+assert(binary_info.archiveMachine(gnu_import).kind == "import")
+local plain_static = write("libplain.a", "!<arch>\n" .. member("lapi.o/", coff_with_section(0x8664, ".text"))
+    .. member("lcode.o/", coff_with_section(0x8664, ".rdata")))
+local plain_info = binary_info.archiveMachine(plain_static)
+assert(plain_info.kind == "coff" and plain_info.member == "lapi.o/", plain_info.kind)
+
 local elf_archive = write("liblua.a", "!<arch>\n" .. member("lapi.o/", elf_object(62)))
 local elf_info = binary_info.archiveMachine(elf_archive)
 assert(elf_info.kind == "elf" and elf_info.arch == "x86_64")

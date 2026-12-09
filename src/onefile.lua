@@ -1810,6 +1810,8 @@ local function bundleOnefile(opts, lifecycle)
 
     local staged = bundler.bundleOnedir({
         native_toolchain = static_toolchain,
+        -- Static resolution was already decided by selectFileMode.
+        static_fallback = false,
         entry = opts.entry,
         max_source_bytes = opts.max_source_bytes,
         max_bundle_bytes = opts.max_bundle_bytes,

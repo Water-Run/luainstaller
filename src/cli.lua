@@ -171,7 +171,7 @@ local luainstaller = require("luainstaller")
 local logger = require("luainstaller.logger")
 local present = require("luainstaller.cli_present")
 
-local VERSION = "1.8.3"
+local VERSION = "1.8.4"
 local PROJECT_URL = "https://github.com/Water-Run/luainstaller"
 local DEFAULT_MAX_DEPS = 36
 
@@ -920,6 +920,11 @@ local function runAction(style, ui, parser, action)
         return 1
     end
 
+    -- The console probe below can build the Windows helper; it must use the
+    -- requested compiler, not whatever default discovery finds first.
+    if package.config:sub(1, 1) == "\\" and (opts.cc or opts.cc_family) then
+        require("luainstaller.windows_host").configure(opts.cc, opts.cc_family)
+    end
     if style == "modern" then ui:configureDisplay(true) end
 
     local function emitSuccess(result)

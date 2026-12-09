@@ -12,7 +12,7 @@ Updated:
 ]]
 
 local M = {}
-local loaded, load_error, load_details, compiler_context, loaded_path, source_id
+local loaded, load_error, load_details, loaded_path, source_id
 local configured_cc, configured_family
 local windows = package.config:sub(1, 1) == "\\"
 
@@ -199,7 +199,6 @@ local function bootstrap()
         if open then called, module = pcall(open) end
         if called and type(module) == "table" and type(module.request) == "function" then
             loaded, loaded_path = module, inherited
-            compiler_context = { cc = requested_compiler(), environment = {} }
             return loaded
         end
     end
@@ -313,18 +312,6 @@ local function bootstrap()
             }, root, reference)
     end
     loaded, loaded_path = module, root .. "\\host.dll"
-    compiler_context = { cc = cc, environment = {} }
-    local located = read_file(root .. "\\compiler.txt")
-    located = located and located:gsub("%s+$", "")
-    if located and located ~= "" then compiler_context.cc = located end
-    for _, name in ipairs({ "include", "lib", "path" }) do
-        for line in tostring(read_file(root .. "\\" .. name .. ".txt") or ""):gmatch("[^\r\n]+") do
-            local key, value = line:match("^([%w_]+)=(.*)$")
-            if key and ({ INCLUDE = true, LIB = true, PATH = true })[key:upper()] then
-                compiler_context.environment[key:upper()] = value
-            end
-        end
-    end
     for _, name in ipairs({ "host.c", "host.def", "host.obj", "host.lib", "host.exp", "build.cmd", "build.log",
         "compiler.txt", "include.txt", "lib.txt", "path.txt" }) do
         os.remove(root .. "\\" .. name)

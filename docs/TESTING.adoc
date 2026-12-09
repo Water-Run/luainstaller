@@ -72,7 +72,7 @@ LUA=${LUA:-lua}
 "$LUA" test/distribution_licenses.lua
 "$LUA" test/reproducible_artifacts.lua
 "$LUA" test/smoke_all.lua
-luarocks lint luainstaller-1.8.3-1.rockspec
+luarocks lint luainstaller-1.8.4-1.rockspec
 # Linux: requires Docker, bubblewrap or unprivileged user/mount namespaces
 "$LUA" test/no_lua_target.lua
 ----
@@ -582,8 +582,8 @@ previous rock until this version's rock is uploaded.
 
 . Tag the qualified commit. The rockspec `source.tag` is that tag.
 . Publish the GitHub release from the tag. Attach
-  `luainstaller-1.8.3.tar.gz`, `luainstaller-1.8.3.zip`,
-  `luainstaller-1.8.3-1.rockspec`, `luainstaller-1.8.3-1.src.rock`, and
+  `luainstaller-1.8.4.tar.gz`, `luainstaller-1.8.4.zip`,
+  `luainstaller-1.8.4-1.rockspec`, `luainstaller-1.8.4-1.src.rock`, and
   `SHA256SUMS`.
 . Download those five files into an empty directory and run
   `sha256sum -c SHA256SUMS`.
@@ -593,7 +593,7 @@ previous rock until this version's rock is uploaded.
 +
 [source,bash]
 ----
-luarocks upload luainstaller-1.8.3-1.rockspec luainstaller-1.8.3-1.src.rock
+luarocks upload luainstaller-1.8.4-1.rockspec luainstaller-1.8.4-1.src.rock
 ----
 +
 Use the maintainer account that holds the API key. Keep the key out of
@@ -606,14 +606,14 @@ reach the server. Repeat the upload through curl:
 [source,bash]
 ----
 lua -e 'package.preload["ltn12"]=function() error("use curl", 0) end' \
-  "$(command -v luarocks)" upload luainstaller-1.8.3-1.rockspec luainstaller-1.8.3-1.src.rock
+  "$(command -v luarocks)" upload luainstaller-1.8.4-1.rockspec luainstaller-1.8.4-1.src.rock
 ----
 
-. `https://luarocks.org/luainstaller-1.8.3-1.src.rock` and
-  `https://luarocks.org/luainstaller-1.8.3-1.rockspec` both download, and
+. `https://luarocks.org/luainstaller-1.8.4-1.src.rock` and
+  `https://luarocks.org/luainstaller-1.8.4-1.rockspec` both download, and
   their bytes match the GitHub release files.
 . Install with no version into an empty tree, then over the previous
-  install. Both select 1.8.3. `luai -v` prints `luai 1.8.3`, and
+  install. Both select 1.8.4. `luai -v` prints `luai 1.8.4`, and
   `luainstaller version` prints that version. Remove the empty tree.
 . When an older Git tag has a GitHub rock that luarocks.org does not
   serve, upload that rock the same way.

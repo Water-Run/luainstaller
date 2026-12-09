@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-07-18
+    2026-12-09
 ]]
 
 local process = require("luainstaller.process")
@@ -69,13 +69,7 @@ function M.normalizeOS(value, environment)
     return normalized ~= "" and normalized or "unknown"
 end
 
-local function runningElfBits()
-    local executable = arg and arg[-1]
-    if type(executable) ~= "string" or executable == "" then return nil end
-    if not executable:find("/", 1, true) then
-        executable = process.firstLine("command -v " .. process.quote(executable))
-    end
-    if type(executable) ~= "string" or executable == "" then return nil end
+local function elfBits(executable)
     local opened, handle = pcall(io.open, executable, "rb")
     if not opened or not handle then return nil end
     local read_ok, header = pcall(handle.read, handle, 5)
@@ -87,6 +81,21 @@ local function runningElfBits()
     if header:byte(5) == 1 then return 32 end
     if header:byte(5) == 2 then return 64 end
     return nil
+end
+
+local function runningElfBits()
+    -- /proc/self/exe is the running interpreter even when an embedding host
+    -- or a test replaces the global arg table; arg[-1] covers systems without
+    -- a mounted /proc.
+    local bits = elfBits("/proc/self/exe")
+    if bits then return bits end
+    local executable = arg and arg[-1]
+    if type(executable) ~= "string" or executable == "" then return nil end
+    if not executable:find("/", 1, true) then
+        executable = process.firstLine("command -v " .. process.quote(executable))
+    end
+    if type(executable) ~= "string" or executable == "" then return nil end
+    return elfBits(executable)
 end
 
 function M.detectHost()

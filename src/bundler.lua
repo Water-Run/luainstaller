@@ -2124,11 +2124,14 @@ local function bundleOnedir(opts, lifecycle)
         system_dlls = opts.system_dlls,
         require_static = opts.require_static,
     }) end
-    -- Without native C modules nothing needs the Lua API from a DLL, so a
-    -- prefix that only holds a static Lua archive can still build the
-    -- directory launcher (Windows otherwise insists on a Lua DLL).
-    if not native_toolchain and not opts.native_toolchain and not opts.require_static
-        and #((opts.dependencies or {}).libraries or {}) == 0 then
+    -- Without native C modules nothing needs the Lua API from a DLL, so an
+    -- explicit prefix that only holds a static Lua archive can still build
+    -- the directory launcher (Windows otherwise insists on a Lua DLL). Other
+    -- failures keep their own error; nothing is switched silently.
+    local prefix_without_library = toolchain_err and toolchain_err.error
+        and toolchain_err.error.message == "Lua prefix does not contain a library for the selected Lua ABI"
+    if not native_toolchain and prefix_without_library and opts.static_fallback ~= false
+        and not opts.require_static and #((opts.dependencies or {}).libraries or {}) == 0 then
         local static_toolchain, static_err = toolchain.resolve({
             target_os = profile.target_os,
             target_arch = profile.target_arch,

@@ -475,12 +475,51 @@ function M.writeJson(value)
     M.write(M.encodeJson(value) .. "\n")
 end
 
+local function validUtf8(text)
+    local index = 1
+    while index <= #text do
+        local codepoint, next_index = nextCodepoint(text, index)
+        if codepoint >= 128 and next_index == index + 1 then return false end
+        index = next_index
+    end
+    return true
+end
+
+local function escapeInvalidBytes(text)
+    local parts, index = {}, 1
+    while index <= #text do
+        local codepoint, next_index = nextCodepoint(text, index)
+        if codepoint >= 128 and next_index == index + 1 then
+            parts[#parts + 1] = string.format("\\x%02X", codepoint)
+        else
+            parts[#parts + 1] = text:sub(index, next_index - 1)
+        end
+        index = next_index
+    end
+    return table.concat(parts)
+end
+
+-- The Windows console API takes UTF-8 here. Text that isn't UTF-8 is a
+-- system message in the ANSI code page: convert it, or escape what remains.
+function M.consoleText(value, convert_acp)
+    if validUtf8(value) then return value end
+    local ok, converted = false, nil
+    if convert_acp then ok, converted = convert_acp(value) end
+    if ok and type(converted) == "string" and validUtf8(converted) then return converted end
+    return escapeInvalidBytes(value)
+end
+
+local function convertAnsi(value)
+    return require("luainstaller.windows_host").peek("acp", value)
+end
+
 local function write(stream, value)
     value = tostring(value)
     local native = windows and (stream == 1 and io.write == original_write
         or stream == 2 and io.stderr == original_stderr)
     local info = native and M.consoleInfo(stream)
     if info and info.tty then
+        value = M.consoleText(value, convertAnsi)
         local ok, err = require("luainstaller.windows_host").peek("console_write", tostring(stream), value)
         if not ok then error({ type = "OutputError", message = tostring(err) }) end
         return true

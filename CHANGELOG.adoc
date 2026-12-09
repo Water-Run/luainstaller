@@ -7,11 +7,14 @@ truth for the exact contents of a published version.
 
 == Unreleased
 
+== 1.8.4 - 2026-12-09
+
 === Changes
 
 * Text errors show the underlying cause: the root cause by default, and the
   full cause tree with every detail field under `--verbose`. Windows system
-  messages are printed in the console code page instead of `\xNN` escapes.
+  messages, which use the ANSI code page, are shown readably instead of as
+  `\xNN` escapes.
 * `luai` accepts and ignores `--color`, `--no-color`, `--progress` and
   `--no-progress`, so the same options work with both commands.
 * New `--cc`, `--cc-family` and `--target-arch` options (API `cc`,
@@ -26,17 +29,20 @@ truth for the exact contents of a published version.
   API, are reported as such instead of as a raw `loadlib` message. The new
   `LUAI_HOST_CC` selects a separate compiler for the helper, and a failed
   helper build no longer leaves its directory behind.
-* A compiler that builds code for another architecture than the target is
-  reported before the toolchain probe runs.
+* When the toolchain probe can't run because the compiler builds code for
+  another architecture, the error says so.
+* On Linux, a 32-bit interpreter on a 64-bit system is recognized even when
+  the host program replaces the global `arg` table.
 * Windows direct-startup programs may import the common DLLs that ship with
   Windows, such as `gdi32.dll`, `comctl32.dll` and `winhttp.dll`. The new
   `--system-dll` option (API `system_dlls`) accepts others. The finished
   program is checked as well as the toolchain probe.
 * Directory bundles accept a Lua prefix that holds only a static Lua library
   when the program has no C modules.
-* The static Lua archive check reads only the archive header and its first
-  object member, so archives larger than 64 MiB work. Import libraries and
-  archives built for another architecture are rejected with a clear message.
+* The static Lua archive check reads only member headers and a few bytes of
+  each member, so archives larger than 64 MiB work. Import libraries (MSVC
+  and MinGW) and archives built for another architecture are rejected with a
+  clear message.
 
 == 1.8.3 - 2026-11-12
 

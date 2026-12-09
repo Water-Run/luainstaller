@@ -491,7 +491,7 @@ local function discoverCompiler(opts, host)
     end
     if host.os == "windows" then
         for _, name in ipairs({ "cl.exe", "clang.exe", "gcc.exe" }) do
-            local family = compilerFamily(name)
+            local family = opts.cc_family or compilerFamily(name)
             if commandAvailable(name, family) then
                 return compilerFromCommand(name, family, {})
             end
@@ -503,10 +503,11 @@ local function discoverCompiler(opts, host)
         })
     end
     local cc = "cc"
-    if not commandAvailable(cc, compilerFamily(cc)) then
+    local family = opts.cc_family or compilerFamily(cc)
+    if not commandAvailable(cc, family) then
         return nil, makeError("ToolchainError", "A native C compiler is required", { compiler = cc })
     end
-    return compilerFromCommand(cc, compilerFamily(cc), {})
+    return compilerFromCommand(cc, family, {})
 end
 
 local function prefixFromInterpreter(interpreter)
@@ -1878,20 +1879,6 @@ local function verifyCandidate(config, candidate)
             source = candidate.source,
         })
     end
-    -- A compiler for another architecture links fine but produces a probe
-    -- that cannot run here; say so instead of reporting a failed run.
-    local probe_arch = binary_info.executableMachine(executable_path)
-    local target_arch = platform.normalizeArch(config.profile.target_arch)
-    if probe_arch and target_arch ~= "unknown" and probe_arch ~= target_arch then
-        cleanupProbeDirectory(directory)
-        return nil, makeError("ToolchainError", string.format(
-            "The C compiler builds %s code but the target is %s", probe_arch, target_arch), {
-                compiler = config.cc,
-                compiler_arch = probe_arch,
-                target_arch = target_arch,
-                source = candidate.source,
-            })
-    end
     if config.host.os == "windows" and config.runtime_path then
         local runtime_copy = normalizePath(directory .. "/" .. path.basename(config.runtime_path))
         if runtime_copy ~= normalizePath(config.runtime_path) then
@@ -1913,7 +1900,21 @@ local function verifyCandidate(config, candidate)
         timeout_seconds = probeTimeout(),
     })
     if not ran then
+        -- A compiler for another architecture links fine but produces a probe
+        -- that cannot run; name that instead of a bare failed run. Checked
+        -- only after a failure: some mixes (x86 on x86_64) run correctly.
+        local probe_arch = binary_info.executableMachine(executable_path)
+        local target_arch = platform.normalizeArch(config.profile.target_arch)
         cleanupProbeDirectory(directory)
+        if probe_arch and target_arch ~= "unknown" and probe_arch ~= target_arch then
+            return nil, makeError("ToolchainError", string.format(
+                "The C compiler builds %s code but the target is %s", probe_arch, target_arch), {
+                    compiler = config.cc,
+                    compiler_arch = probe_arch,
+                    target_arch = target_arch,
+                    output = run_output,
+                })
+        end
         return nil, makeError("ToolchainError", "Linked Lua runtime or C-module probe failed", {
             output = run_output,
             expected = config.lua_version.version,
@@ -2032,53 +2033,66 @@ function M.resolve(opts)
     profile.require_static = opts.require_static == true
     config.system_dlls = opts.system_dlls or {}
 
-    local candidates = {}
     local active_prefix, active_interpreter = activeLuaPrefix(opts)
     config.lua_executable = active_interpreter
     local requested_prefix = opts.lua_prefix or os.getenv("LUAI_LUA_PREFIX")
-    if type(requested_prefix) == "string" and requested_prefix ~= "" then
-        local explicit, prefix_err = prefixCandidate(
-            requested_prefix,
-            lua_version,
-            "explicit-prefix",
-            config
-        )
-        if not explicit then
-            return nil, makeError(
-                "ToolchainError",
-                "Lua prefix does not contain a library for the selected Lua ABI",
-                {
-                    lua_prefix = normalizePath(requested_prefix),
-                    lua_abi = lua_version.abi,
-                    cause = prefix_err,
-                }
+    -- Candidate order depends on the compiler family (.lib before .a for
+    -- MSVC), so the list is rebuilt when discovery identifies another family.
+    local function collectCandidates()
+        local candidates = {}
+        if type(requested_prefix) == "string" and requested_prefix ~= "" then
+            local explicit, prefix_err = prefixCandidate(
+                requested_prefix,
+                lua_version,
+                "explicit-prefix",
+                config
             )
+            if not explicit then
+                return nil, makeError(
+                    "ToolchainError",
+                    "Lua prefix does not contain a library for the selected Lua ABI",
+                    {
+                        lua_prefix = normalizePath(requested_prefix),
+                        lua_abi = lua_version.abi,
+                        cause = prefix_err,
+                    }
+                )
+            end
+            candidates[#candidates + 1] = explicit
+        else
+            local active = prefixCandidate(
+                active_prefix,
+                lua_version,
+                "active-lua",
+                config
+            )
+            if active then candidates[#candidates + 1] = active end
+            local rock = luarocksCandidate(lua_version, config)
+            if rock then candidates[#candidates + 1] = rock end
+            if host.os ~= "windows" then
+                local pkg, pkg_err = pkgConfigCandidate(lua_version, config)
+                if pkg_err then return nil, pkg_err end
+                if pkg then candidates[#candidates + 1] = pkg end
+            end
         end
-        candidates[#candidates + 1] = explicit
-    else
-        local active = prefixCandidate(
-            active_prefix,
-            lua_version,
-            "active-lua",
-            config
-        )
-        if active then candidates[#candidates + 1] = active end
-        local rock = luarocksCandidate(lua_version, config)
-        if rock then candidates[#candidates + 1] = rock end
-        if host.os ~= "windows" then
-            local pkg, pkg_err = pkgConfigCandidate(lua_version, config)
-            if pkg_err then return nil, pkg_err end
-            if pkg then candidates[#candidates + 1] = pkg end
+        if #candidates == 0 then
+            return nil, makeError("ToolchainError", "No Lua library matches the selected ABI", {
+                lua_abi = lua_version.abi,
+            })
         end
+        return candidates
     end
-    if #candidates == 0 then
-        return nil, makeError("ToolchainError", "No Lua library matches the selected ABI", {
-            lua_abi = lua_version.abi,
-        })
-    end
+
+    local candidates, candidates_err = collectCandidates()
+    if not candidates then return nil, candidates_err end
     local compiler, compiler_err = discoverCompiler(opts, host)
     if not compiler then return nil, compiler_err end
     config.cc = compiler.cc
+    if compiler.compiler_family ~= config.compiler_family then
+        config.compiler_family = compiler.compiler_family
+        candidates, candidates_err = collectCandidates()
+        if not candidates then return nil, candidates_err end
+    end
     config.compiler_family = compiler.compiler_family
     config.environment = compiler.environment or {}
     config.librarian = compiler.librarian

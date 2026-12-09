@@ -680,7 +680,7 @@ run_version() {
     "$lua" test/publish_noreplace.lua
     "$lua" test/doc_payload.lua
     "$lua" test/contract_docs.lua
-    "$luarocks" lint luainstaller-1.8.3-1.rockspec
+    "$luarocks" lint luainstaller-1.8.4-1.rockspec
     "$lua" test/luarocks_install.lua
     "$lua" test/standalone_install.lua
     "$lua" test/toolchain_native.lua
