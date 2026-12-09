@@ -16,7 +16,7 @@ plan has been removed; its findings, fixes and release evidence remain in the au
 |Document |Purpose
 |xref:PLAN.adoc[Roadmap] |Release order and shared delivery gates
 |xref:AUDIT-1.8.3.adoc[1.8.3 audit record] |Findings, fixes, verification limits and release evidence
-|xref:PLAN-1.9.0.adoc[1.9.0 plan — queued] |Native Windows application packaging: issues B1–B13, target usage and acceptance
+|xref:PLAN-1.9.0.adoc[1.9.0 plan — queued] |Native Windows application packaging: issues B1–B16 with design, option surface, manifest v3, tests, CI and acceptance
 |xref:PLAN-1.10.0.adoc[1.10.0 draft — queued] |o1/o2/o3 runtime optimization research
 |===
 
