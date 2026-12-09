@@ -3,7 +3,7 @@
 :toclevels: 3
 :sectanchors:
 
-状态：排队，规格已定稿，实现中。后续版本 xref:PLAN-1.8.5.adoc[1.8.5] 在此基础上加入原生
+状态：实现完成，等待 CI 门禁与发布（版本号尚未改为 1.8.4）。后续版本 xref:PLAN-1.8.5.adoc[1.8.5] 在此基础上加入原生
 Windows 应用的构建能力；总路线见 xref:PLAN.adoc[开发计划]。
 
 行号均指 `v1.8.3`（`d30c38a017c586820d913be1e7e73eeae0a6a955`）。
@@ -17,6 +17,8 @@ Windows 应用的构建能力；总路线见 xref:PLAN.adoc[开发计划]。
 * 失败时能看到真正的原因，Windows 系统消息可读；
 * 被丢弃的工具链选项（`cc`、`lua`、`target_arch`）真正生效；
 * 静态运行时校验接受正常的系统 DLL，并覆盖最终产物；
+* 原定的 B9a（提取器按宽命令行转交参数）移到 1.8.5：在内层启动器仍读取 ANSI 参数时，
+  这项修改对程序不可见，也无法测试，与 1.8.5 的 UTF-8 参数（B9）一起实现；
 * 解释器、编译器与静态库的架构不一致时，给出明确诊断。
 
 本版不新增产物形态，控制台程序默认行为不变。构建能力（静态模块、GUI 子系统、资源、
@@ -37,7 +39,6 @@ UTF-8 参数、清单 v3）在 1.8.5。
 |B13 |为检查文件头而整读静态库，上限 64 MiB |校验
 |B12 |Windows 目录模式不接受纯静态前缀 |兼容
 |B11 |`luai` 不接受展示类选项 |CLI
-|B9a |提取器从 ANSI argv 重建内层命令行，丢失字符 |修复
 |===
 
 == 选项
@@ -234,29 +235,6 @@ POSIX 已有同名变量，见 `posix_host.lua:58`）。
 
 测试:: `test/cli_surface.lua`。
 
-=== B9a 提取器命令行
-
-现状::
-* extract 模式的提取器入口是 ANSI 的 `main(int argc, char **argv)`（`onefile.lua:1536`）。
-* 它用 ANSI argv 重建内层命令行（`luai_run_inner`，1438–1520；`luai_append_quoted`，
-  1325–1359），再用 `CP_ACP` 转成宽字符交给 `CreateProcessW`（405–426）。
-  系统代码页表示不了的字符在这一步丢失，即使内层程序将来改为读取宽命令行也无法恢复。
-* `test/entry_arguments.lua` 是差分测试：两边都经过窄代码页，看不出丢失
-  （`test/windows_native.lua:150-151` 的注释已经指出这一点）。
-
-设计::
-* 提取器用 `GetCommandLineW` 取得原始宽命令行，跳过第一个参数（程序名，按
-  `CommandLineToArgvW` 的同一规则定位结尾），把剩余部分原样接在内层程序路径后面。
-  不再从 ANSI argv 重建，也不再经过 `CP_ACP`。
-* 内层程序路径仍按现有方式生成并加引号；路径与参数的总长度沿用现有上限检查
-  （1450–1462）。
-* 控制台程序的行为随之更正确；CHANGELOG 记为修复。
-* 启动器本身的 UTF-8 `arg` 属于 1.8.5（B9）。
-
-测试:: `test/entry_arguments.lua` 增加 Windows 用例：直接调用 extract 产物的内层启动器与
-通过提取器调用，传入含 `值`、空格、引号、反斜杠结尾的参数，两者收到的 `arg`
-逐字节一致；在系统代码页不是 UTF-8 的环境中运行。
-
 == 文档
 
 用户文档只写当前版本，中英文同步。`docs/` 恰好 9 个文件（`test/contract_docs.lua`），不新增文件。
@@ -280,7 +258,6 @@ POSIX 已有同名变量，见 `posix_host.lua:58`）。
 |`test/cli_boundaries.lua` |全部 |B14 选项校验与传递
 |`test/version_contract.lua` |全部 |B10；新模块加入 `loadfile` 列表（148–182）
 |`test/onefile_modes.lua` |全部 |B12、B13
-|`test/entry_arguments.lua` |全部 |B9a
 |新增 `test/arch_checks.lua` |全部 |B6 预检解析、B7 归档与 PE Machine（合成样本）
 |===
 
@@ -296,7 +273,6 @@ Windows CI 加入 B6 的位数不一致用例（64 位解释器配 `vcvarsall x8
 . B14、B10：选项传递与编译器族。
 . B7、B6、B16：架构识别、预检、主机桥诊断。
 . B5、B12：校验与目录模式。
-. B9a：提取器命令行。
 . 文档、契约测试、CHANGELOG。
 
 每一步先加会在旧行为上失败的测试，单独提交。
@@ -304,6 +280,6 @@ Windows CI 加入 B6 的位数不一致用例（64 位解释器配 `vcvarsall x8
 == 验收
 
 . 新测试覆盖上述各项，官方 Lua 五 ABI 与 LuaJIT 门禁通过。
-. 默认选项下控制台程序产物与 1.8.3 一致，或差异逐项说明（B9a）。
+. 默认选项下控制台程序产物与 1.8.3 一致，或差异逐项说明。
 . 64 位解释器配 32 位编译器时，报出预检错误而不是 `loadlib` 原文。
 . 导入 gdi32/comctl32 的静态免解包程序可以直接构建，不再需要运行时加载。

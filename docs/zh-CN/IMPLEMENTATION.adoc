@@ -175,6 +175,11 @@ Windows 源码的 ASCII 大小写别名按卷和文件身份核对。大小写�
 `ToolchainError`、`CompilationFailedError`、`FilesystemError`、
 `DiscoveryError`、`RuntimeTimeoutError`、`ResourceLimitExceededError`、`UnsupportedPlatformError`、`UnsupportedLuaVersionError` 及相关类型。
 
+原因写进 `cause`（字符串或嵌套错误），候选列表写进 `failures`；文本输出给出根本原因，
+`--verbose` 输出完整的原因链。架构问题带 `compiler_arch`、`interpreter_arch`、
+`library_arch` 和 `target_arch`；Windows 辅助程序的失败带 `step`（`compile`、`load`、
+`bind`）、`path` 和 `compiler`。
+
 shell 命令中的每个路径都要加引号。拒绝编译器标志中的危险元字符。
 
 [#implementation-change-checklist]

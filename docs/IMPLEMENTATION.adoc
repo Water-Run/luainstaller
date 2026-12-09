@@ -211,6 +211,12 @@ Prefer actionable types: `ScriptNotFoundError`, `LuaSyntaxError`,
 `RuntimeTimeoutError`, `ResourceLimitExceededError`,
 `UnsupportedPlatformError`, `UnsupportedLuaVersionError`, and related.
 
+Put the reason in `cause` (a string or a nested error) and candidate lists in
+`failures`; the text renderer prints the root cause and, with `--verbose`, the
+whole chain. Architecture problems carry `compiler_arch`, `interpreter_arch`,
+`library_arch` and `target_arch`; Windows helper failures carry `step`
+(`compile`, `load`, `bind`), `path` and `compiler`.
+
 Quote every path in shell commands. Reject dangerous compiler-flag
 metacharacters.
 
