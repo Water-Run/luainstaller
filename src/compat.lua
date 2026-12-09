@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-22
 Updated:
-    2026-10-15
+    2026-12-09
 ]]
 
 local platform = require("luainstaller.platform")
@@ -257,6 +257,7 @@ function M.diagnose(opts)
     local host = platform.detectHost()
     local profile, profile_err = platform.profile({
         target_os = opts.target_os,
+        target_arch = opts.target_arch,
         lua_prefix = opts.lua_prefix,
     })
     if not profile then

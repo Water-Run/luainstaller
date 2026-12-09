@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-10-20
+    2026-12-09
 ]]
 
 local bundler = require("luainstaller.bundler")
@@ -1752,7 +1752,8 @@ local function selectFileMode(opts, profile)
     end
     local static, static_error = toolchain.resolve({target_os=profile.target_os,
         target_arch=profile.target_arch, lua_prefix=opts.lua_prefix,
-        lua=opts.lua, cc=opts.cc, lua_version=opts.manifest and opts.manifest.lua,
+        lua=opts.lua, cc=opts.cc, cc_family=opts.cc_family,
+        lua_version=opts.manifest and opts.manifest.lua,
         require_static=true})
     if static then return "no-extract", nil, static, "pure-lua-static" end
     if requested == "auto" then return "extract", nil, nil, "static-lua-unavailable" end
@@ -1816,6 +1817,9 @@ local function bundleOnefile(opts, lifecycle)
         target_os = opts.target_os,
         target_arch = opts.target_arch,
         lua_prefix = opts.lua_prefix,
+        lua = opts.lua,
+        cc = opts.cc,
+        cc_family = opts.cc_family,
         dependencies = opts.dependencies,
         trace = opts.trace,
         manifest = opts.manifest,

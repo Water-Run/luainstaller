@@ -199,6 +199,9 @@ Options:
   --ffi-library <name=path>  bundle a LuaJIT FFI library; repeatable
   --exclude <path>      exclude a dependency
   --target-os <os>      assert the detected native host OS
+  --target-arch <arch>  assert the detected native architecture
+  --cc <path>           C compiler (default: LUAI_CC, CC, then discovery)
+  --cc-family <family>  msvc, gcc, clang, or cc flag style
   --lua <path>          Lua interpreter for runtime discovery
   --lua-prefix <path>   matching native Lua headers/runtime prefix
   -d, --discovery-mode <mode>
@@ -243,6 +246,9 @@ Build options:
   --ffi-library <name=path>    Bundle a LuaJIT FFI library; repeatable.
   --exclude <path>             Exclude a dependency; repeatable.
   --target-os <os>             Assert the detected native host OS.
+  --target-arch <arch>         Assert the detected native architecture.
+  --cc <path>                  C compiler (default: LUAI_CC, CC, then discovery).
+  --cc-family <family>         Compiler flag style: msvc, gcc, clang, or cc.
   --lua <path>                 Lua interpreter for runtime discovery.
   --lua-prefix <path>          Matching native Lua headers/runtime prefix.
   -d, --discovery-mode <mode>
@@ -283,6 +289,7 @@ local MODERN_COMMANDS = {
 local KNOWN_VALUE_OPTIONS = {
     ["--file-mode"] = true, ["--out"] = true, ["--include"] = true,
     ["--exclude"] = true, ["--ffi-library"] = true, ["--target-os"] = true,
+    ["--target-arch"] = true, ["--cc"] = true, ["--cc-family"] = true,
     ["--lua"] = true, ["--lua-prefix"] = true, ["--discovery-mode"] = true,
     ["--max-deps"] = true, ["--runtime-timeout"] = true,
     ["--max-source-bytes"] = true, ["--max-bundle-bytes"] = true,
@@ -332,7 +339,8 @@ local KNOWN_OPTION_TOKENS = {
     ["--file-mode"] = true, ["--no-moon-detect"] = true,
     ["--out"] = true, ["--include"] = true, ["--exclude"] = true,
     ["--ffi-library"] = true,
-    ["--target-os"] = true, ["--lua"] = true, ["--lua-prefix"] = true,
+    ["--target-os"] = true, ["--target-arch"] = true, ["--cc"] = true,
+    ["--cc-family"] = true, ["--lua"] = true, ["--lua-prefix"] = true,
     ["--discovery-mode"] = true, ["--no-depscan"] = true, ["--max-deps"] = true,
     ["--verbose"] = true, ["--"] = true,
     ["--runtime-timeout"] = true, ["--max-source-bytes"] = true,
@@ -615,6 +623,12 @@ local function parseActionOptions(parser, action)
                 return nil, err
             end
             assign("target_os", value)
+        elseif item == "--target-arch" or item == "--cc" or item == "--cc-family" then
+            local value, err = parser:consumeValue(item)
+            if not value then
+                return nil, err
+            end
+            assign(item:sub(3):gsub("%-", "_"), value)
         elseif item == "--lua" then
             local value, err = parser:consumeValue(item)
             if not value then

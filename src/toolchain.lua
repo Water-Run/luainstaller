@@ -291,6 +291,36 @@ local function commandAvailable(command, family, environment)
     return ok == true, output, status
 end
 
+-- Identify a compiler from its --version or /? banner. Used when the command
+-- name (a wrapper script, plain "cc") does not reveal the flag family.
+local function familyFromBanner(output)
+    local text = tostring(output or ""):lower()
+    if text:find("microsoft (r) c/c++", 1, true) or text:find("microsoft (r) 32-bit c/c++", 1, true) then
+        return "msvc"
+    end
+    if text:find("clang version", 1, true) then return "clang" end
+    if text:find("free software foundation", 1, true) or text:find("gcc", 1, true) then return "gcc" end
+    return nil
+end
+M.familyFromBanner = familyFromBanner
+
+local function identifyCompiler(command, forced_family, environment)
+    if forced_family then
+        local available, output, status = commandAvailable(command, forced_family, environment)
+        return available, forced_family, output, status
+    end
+    local family = compilerFamily(command)
+    local available, output, status = commandAvailable(command, family, environment)
+    if family ~= "cc" then return available, family, output, status end
+    if available then return true, familyFromBanner(output) or "cc", output, status end
+    -- MSVC rejects --version; its /? help starts with the same banner.
+    local help_ok, help_output = process.outputCommand(command, { "/?" }, environment)
+    if help_ok and familyFromBanner(help_output) == "msvc" then
+        return true, "msvc", help_output, nil
+    end
+    return false, family, output, status
+end
+
 local function regularFile(candidate)
     return type(candidate) == "string" and fs.pathType(candidate) == "file"
 end
@@ -449,8 +479,7 @@ end
 local function discoverCompiler(opts, host)
     local configured = opts.cc or os.getenv("LUAI_CC") or os.getenv("CC")
     if configured and configured ~= "" then
-        local family = compilerFamily(configured)
-        local available, output, status = commandAvailable(configured, family)
+        local available, family, output, status = identifyCompiler(configured, opts.cc_family)
         if available then
             return compilerFromCommand(configured, family, {})
         end
@@ -1960,7 +1989,7 @@ function M.resolve(opts)
         host = host,
         profile = profile,
         lua_version = lua_version,
-        compiler_family = configured_cc and compilerFamily(configured_cc)
+        compiler_family = opts.cc_family or (configured_cc and compilerFamily(configured_cc))
             or (host.os == "windows" and "msvc" or "cc"),
         executable_suffix = profile.executable_suffix,
         native_extensions = profile.native_extensions,

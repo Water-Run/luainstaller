@@ -10,7 +10,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-11-11
+    2026-12-09
 ]]
 
 
@@ -203,11 +203,36 @@ local function validateMaxDeps(opts)
     return nil
 end
 
-local function validateTargetOs(opts)
+local function targetOs(opts)
     local value = opts.target_os
     if value == nil or value == "" then value = os.getenv("LUAI_TARGET_OS") end
+    if value == "" then return nil end
+    return value
+end
+
+local function targetArch(opts)
+    local value = opts.target_arch
+    if value == nil or value == "" then value = os.getenv("LUAI_TARGET_ARCH") end
+    if value == "" then return nil end
+    return value
+end
+
+local COMPILER_FAMILIES = { msvc = true, gcc = true, clang = true, cc = true }
+
+local function validateCompiler(opts)
+    if type(opts.cc) == "string" and (opts.cc == "" or opts.cc:find("%c")) then
+        return invalidOption("cc", "cc must be a non-empty compiler path or command without control bytes")
+    end
+    if opts.cc_family ~= nil and not COMPILER_FAMILIES[opts.cc_family] then
+        return invalidOption("cc_family", "cc_family must be msvc, gcc, clang, or cc")
+    end
+    return nil
+end
+
+local function validateTargetOs(opts)
     local profile, profile_err = platform.profile({
-        target_os = value,
+        target_os = targetOs(opts),
+        target_arch = targetArch(opts),
         lua_prefix = opts.lua_prefix or os.getenv("LUAI_LUA_PREFIX"),
     })
     if not profile then
@@ -220,7 +245,8 @@ local function validateLauncherProfile(opts)
     local value = opts.launcher_profile
     if value == nil or value == "" then return nil end
     local profile = platform.profile({
-        target_os = opts.target_os or os.getenv("LUAI_TARGET_OS"),
+        target_os = targetOs(opts),
+        target_arch = targetArch(opts),
         lua_prefix = opts.lua_prefix or os.getenv("LUAI_LUA_PREFIX"),
     })
     if not profile then return nil end
@@ -235,6 +261,8 @@ end
 
 local ALLOWED_OPTIONS = {
     action = true,
+    cc = true,
+    cc_family = true,
     depscan = true,
     discovery_mode = true,
     entry = true,
@@ -254,6 +282,7 @@ local ALLOWED_OPTIONS = {
     moon_detect = true,
     out = true,
     run_args = true,
+    target_arch = true,
     target_os = true,
     verbose = true,
 }
@@ -301,14 +330,18 @@ local function normalizeOptions(opts)
     if max_deps_err then
         return nil, max_deps_err
     end
-    for _, key in ipairs({ "action", "discovery_mode", "launcher_profile", "lua", "lua_prefix",
-        "mode", "onefile_mode", "out", "target_os" }) do
+    for _, key in ipairs({ "action", "cc", "cc_family", "discovery_mode", "launcher_profile", "lua",
+        "lua_prefix", "mode", "onefile_mode", "out", "target_arch", "target_os" }) do
         local err = validateOptionalString(opts, key)
         if err then
             return nil, err
         end
     end
-    for _, key in ipairs({ "lua", "lua_prefix", "out" }) do
+    local compiler_err = validateCompiler(opts)
+    if compiler_err then
+        return nil, compiler_err
+    end
+    for _, key in ipairs({ "cc", "lua", "lua_prefix", "out" }) do
         local err = validateNotDriveRelative(opts[key], key)
         if err then
             return nil, err
@@ -350,6 +383,9 @@ local function normalizeOptions(opts)
     end
     if normalized.target_os == "" then
         normalized.target_os = nil
+    end
+    if normalized.target_arch == "" then
+        normalized.target_arch = nil
     end
     normalized.include = include
     normalized.ffi_libraries = {}
@@ -506,7 +542,8 @@ local function compatibilityDiagnostics(context)
     return compat.diagnose({
         entry = context.entry,
         mode = normalized.mode or "onedir",
-        target_os = normalized.target_os or os.getenv("LUAI_TARGET_OS"),
+        target_os = targetOs(normalized),
+        target_arch = targetArch(normalized),
         lua_prefix = normalized.lua_prefix or os.getenv("LUAI_LUA_PREFIX"),
         launcher_profile = normalized.launcher_profile,
         dependencies = context.dependencies,
@@ -604,7 +641,8 @@ function M.bundle(opts)
         depscan = normalized.depscan,
         discovery = context.dependencies.discovery,
         launcher_profile = normalized.launcher_profile,
-        target_os = normalized.target_os or os.getenv("LUAI_TARGET_OS"),
+        target_os = targetOs(normalized),
+        target_arch = targetArch(normalized),
         lua_prefix = normalized.lua_prefix or os.getenv("LUAI_LUA_PREFIX"),
         source_hashes = context.dependencies.source_hashes,
     })
@@ -618,8 +656,12 @@ function M.bundle(opts)
         max_bundle_bytes = normalized.max_bundle_bytes,
         entry = normalized.entry,
         out = normalized.out,
-        target_os = normalized.target_os or os.getenv("LUAI_TARGET_OS"),
+        target_os = targetOs(normalized),
+        target_arch = targetArch(normalized),
         lua_prefix = normalized.lua_prefix or os.getenv("LUAI_LUA_PREFIX"),
+        lua = normalized.lua,
+        cc = normalized.cc,
+        cc_family = normalized.cc_family,
         dependencies = context.dependencies,
         trace = context.trace,
         manifest = built_manifest.manifest,

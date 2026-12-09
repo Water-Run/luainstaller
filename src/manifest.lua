@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-16
 Updated:
-    2026-10-15
+    2026-12-09
 ]]
 
 local fs = require("luainstaller.fs")
@@ -347,6 +347,7 @@ function M.build(opts)
     local profile, profile_err = platform.profile({
         host = host,
         target_os = opts.target_os,
+        target_arch = opts.target_arch,
         lua_prefix = opts.lua_prefix,
     })
     if not profile then return profile_err end

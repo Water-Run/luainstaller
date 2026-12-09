@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-10-20
+    2026-12-09
 ]]
 
 local launcher = require("luainstaller.launcher")
@@ -2108,6 +2108,7 @@ local function bundleOnedir(opts, lifecycle)
 
     local profile, profile_err = platform.profile({
         target_os = opts.target_os,
+        target_arch = opts.target_arch,
         lua_prefix = opts.lua_prefix,
     })
     if not profile then return profile_err end
@@ -2117,6 +2118,9 @@ local function bundleOnedir(opts, lifecycle)
         target_arch = profile.target_arch,
         lua_prefix = profile.lua_prefix,
         lua_version = lua_version,
+        lua = opts.lua,
+        cc = opts.cc,
+        cc_family = opts.cc_family,
         require_static = opts.require_static,
     }) end
     if not native_toolchain then return toolchain_err end

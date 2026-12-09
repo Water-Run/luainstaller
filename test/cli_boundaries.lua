@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-19
 Updated:
-    2026-10-19
+    2026-12-09
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -194,6 +194,88 @@ require("dependency")
     end)
     assert(fs.removeTree(root))
     assert(called, failure)
+end)
+
+local platform = require("luainstaller.platform")
+local hello_entry = "test/single_file/01_hello_luainstaller.lua"
+local host_arch = platform.normalizeArch(platform.detectHost().arch)
+
+check("compiler and target options are validated", function()
+    harness.assert_error(api.analyze({ entry = hello_entry, cc_family = "tcc" }), "InvalidOptionsError", "cc_family")
+    harness.assert_error(api.analyze({ entry = hello_entry, cc = "gcc\n" }), "InvalidOptionsError", "cc")
+    harness.assert_error(api.analyze({ entry = hello_entry, cc = "" }), "InvalidOptionsError", "cc")
+    local other_arch = host_arch == "arm64" and "x86_64" or "arm64"
+    local mismatch = api.analyze({ entry = hello_entry, target_arch = other_arch })
+    harness.assert_error(mismatch, "UnsupportedPlatformError")
+    assert(mismatch.error.target_arch == other_arch, tostring(mismatch.error.target_arch))
+    local matching = api.analyze({ entry = hello_entry, target_arch = host_arch })
+    assert(matching.ok, matching.error and matching.error.message)
+end)
+
+check("compiler and target options reach the toolchain", function()
+    -- Prepare the native host first; later calls must not need the stub compiler.
+    assert(api.analyze({ entry = hello_entry }).ok)
+    local toolchain = require("luainstaller.toolchain")
+    local original_resolve = toolchain.resolve
+    local seen = {}
+    toolchain.resolve = function(opts)
+        seen[#seen + 1] = opts
+        return nil, { ok = false, error = { type = "ToolchainError", message = "stubbed toolchain" } }
+    end
+    local root = harness.make_temp_dir("option-passthrough")
+    local interpreter = arg and arg[-1] or nil
+    local ok, err = pcall(function()
+        for _, request in ipairs({
+            { mode = "onedir" },
+            { mode = "onefile", onefile_mode = "no-extract" },
+        }) do
+            local result = api.bundle({
+                entry = hello_entry,
+                out = root .. "/out-" .. request.mode,
+                mode = request.mode,
+                onefile_mode = request.onefile_mode,
+                cc = "stub-cc",
+                cc_family = "gcc",
+                target_arch = host_arch,
+                lua = interpreter,
+            })
+            assert(not result.ok, "the stubbed toolchain must stop the build")
+            local opts = seen[#seen]
+            assert(opts, "toolchain.resolve was not called for " .. request.mode)
+            assert(opts.cc == "stub-cc", request.mode .. ": cc=" .. tostring(opts.cc))
+            assert(opts.cc_family == "gcc", request.mode .. ": cc_family=" .. tostring(opts.cc_family))
+            assert(opts.target_arch == host_arch, request.mode .. ": target_arch=" .. tostring(opts.target_arch))
+            assert(opts.lua == interpreter, request.mode .. ": lua=" .. tostring(opts.lua))
+        end
+    end)
+    toolchain.resolve = original_resolve
+    harness.remove_tree(root)
+    assert(ok, err)
+end)
+
+for _, program in ipairs({"luai", "luainstaller"}) do
+    local action = program == "luai" and "-a" or "analyze"
+    check(program .. " parses compiler and target options", function()
+        with_analysis(function(captured)
+            local code = invoke(program, {action, "entry.lua", "--cc", "my-cc.cmd", "--cc-family=msvc",
+                "--target-arch", "x86"})
+            assert(code == 0, "analysis failed")
+            local options = captured()
+            assert(options.cc == "my-cc.cmd" and options.cc_family == "msvc" and options.target_arch == "x86")
+        end)
+        local code, _, stderr = invoke(program, {action, "entry.lua", "--cc", "a", "--cc", "b"})
+        assert(code == 1 and stderr:find("conflicting values for cc", 1, true), stderr)
+    end)
+end
+
+check("unrecognized compiler names are identified from their banner", function()
+    local toolchain = require("luainstaller.toolchain")
+    assert(toolchain.familyFromBanner("Microsoft (R) C/C++ Optimizing Compiler Version 19.40 for x64") == "msvc")
+    assert(toolchain.familyFromBanner("clang version 17.0.6\nTarget: x86_64-pc-windows-msvc") == "clang")
+    assert(toolchain.familyFromBanner("Apple clang version 15.0.0 (clang-1500.3.9.4)") == "clang")
+    assert(toolchain.familyFromBanner("gcc.exe (Rev7, Built by MSYS2 project) 16.2.0\nCopyright (C) "
+        .. "2026 Free Software Foundation, Inc.") == "gcc")
+    assert(toolchain.familyFromBanner("tcc version 0.9.27") == nil)
 end)
 
 if #failures > 0 then error(table.concat(failures, "\n"), 0) end
