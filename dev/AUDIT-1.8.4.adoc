@@ -5,8 +5,8 @@
 == 最终状态
 
 2026-12-09：1.8.4 已完成实现、审查修复、原生门禁、GitHub 与 LuaRocks 发布。发布标签 `v1.8.4` 指向
-`3483d34330708a7f35b1dc07e6f5bd9dd12efd0f`。发布机没有 `luarocks`，通过 LuaRocks 上传 API 完成上传；
-用 `luarocks install` 做的空树与覆盖安装验收尚待在装有 LuaRocks 的机器上补做。
+`3483d34330708a7f35b1dc07e6f5bd9dd12efd0f`。上传通过 LuaRocks 上传 API 完成；
+空树与覆盖安装验收已用 LuaRocks 3.13.0 完成。
 下一版本为 xref:PLAN-1.8.5.adoc[1.8.5]。
 
 == 来源与范围
@@ -86,4 +86,10 @@ LuaRocks：发布机没有 `luarocks`，使用 `luarocks upload` 所调用的同
 `https://luarocks.org/luainstaller-1.8.4-1.src.rock` 下载后与 GitHub 附件逐字节一致，
 `https://luarocks.org/manifest` 已列出 `1.8.4-1`。
 
-待补：用 `luarocks install` 做空树与覆盖安装验收（发布机没有 LuaRocks）。
+安装验收（LuaRocks 3.13.0，官方 Lua 5.5，Windows 11）：
+
+* 空树中不带版本号执行 `luarocks install luainstaller`，选中 `1.8.4-1`；`luai -v` 输出
+  `luai 1.8.4`，`luainstaller version` 输出 `luainstaller 1.8.4  LGPL 3.0 by WaterRun`。
+* 另一棵树先安装 `1.8.3-1`（`luai -v` 为 `luai 1.8.3`），再不带版本号安装，选中 `1.8.4-1`，
+  移除 `1.8.3-1`；两个命令均输出 1.8.4，`luarocks list` 只列出 `1.8.4-1`。
+* 验收用的临时树已删除。
