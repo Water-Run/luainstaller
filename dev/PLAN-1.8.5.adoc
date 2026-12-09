@@ -1,0 +1,328 @@
+= luainstaller 1.8.5：原生 Windows 应用
+:toc:
+:toclevels: 3
+:sectanchors:
+
+状态：排队，规格已定稿，尚未实现。依赖 xref:PLAN-1.8.4.adoc[1.8.4] 的诊断、选项传递与
+校验修复；总路线见 xref:PLAN.adoc[开发计划]。
+
+行号均指 `v1.8.3`（`d30c38a017c586820d913be1e7e73eeae0a6a955`），1.8.4 合入后实现前需复核。
+
+== 来源与目标
+
+https://github.com/Water-Run/yaca[yaca] 1.0.0 是单文件 Windows 图形程序：免解包启动，
+静态链接原生 C 代码，GUI 子系统，带图标、清单和版本信息，32 位，兼容 XP SP3。
+在 1.8.3 上它要靠五处绕行才能构建：
+
+. 自建 `liblua.a` 并替换 `linit.c`，在 `package.preload` 中注册原生模块；
+. 应用通过 `package.preload` 取模块，避免字面 `require` 触发扫描报错；
+. 用 `LUAI_CC` 指向 `.cmd` 包装脚本，在链接时追加 `-mwindows`、资源对象和库；
+. gdi32、comctl32 改为运行时加载（1.8.4 的 B5 已解决）；
+. 另外链接一个导出 Lua API 的 32 位 `lua.exe` 来运行 luainstaller（1.8.4 给出诊断，
+  要求本身保留）。
+
+本版加入相应的构建能力，使这类程序只用公开选项就能构建。控制台程序默认行为不变。
+
+== 范围
+
+[cols="1,4,1",options="header"]
+|===
+|编号 |内容 |类别
+|B1 |静态模块：C 源码或静态库编进启动器，允许免解包 |原生代码
+|B2 |声明内置模块，扫描不再报错 |原生代码
+|B3 |GUI 子系统 |Windows 程序
+|B4 |资源（`.rc`）与系统链接库 |Windows 程序
+|B9 |启动器 UTF-8 参数；GUI 程序的致命错误显示 |Windows 程序
+|B15 |构建清单 v3，记录构建配方与新材料 |重链接
+|===
+
+== 选项
+
+[cols="3,3,2,4",options="header"]
+|===
+|CLI |API 键 |平台 |取值
+|`--static-module NAME=PATH` |`static_modules`（NAME→PATH 表） |全部 |可重复；PATH 为 `.c`、`.a` 或 `.lib`
+|`--builtin NAME` |`builtins`（列表） |全部 |可重复；模块名
+|`--link-library NAME` |`link_libraries`（列表） |全部 |可重复；`^[%w_.%-]+$`
+|`--windows-subsystem MODE` |`windows_subsystem` |仅 Windows |`console`（默认）或 `gui`
+|`--windows-resource FILE` |`windows_resource` |仅 Windows |一个 `.rc` 文件
+|`--windows-utf8-args` / `--no-windows-utf8-args` |`windows_utf8_args`（布尔） |仅 Windows |默认：`gui` 时开，`console` 时关
+|===
+
+需要同步的位置见 xref:PLAN-1.8.4.adoc[1.8.4 计划]“每加一个选项要改的位置”。
+本版选项较多，实现时建一个选项描述表（名称、API 键、类型、平台、帮助文本），
+由它生成两份帮助、`KNOWN_*` 两张表和 `ALLOWED_OPTIONS`，并加契约测试比对 USAGE 与手册。
+
+== 各项设计
+
+=== B1 原生代码进入免解包单文件
+
+现状::
+* `onefile.lua:1747-1752`：有任何原生库，`auto` 退回 extract，显式 `no-extract` 报
+  `UnsupportedOnefileModeError "Native C modules require extract mode"`。
+* `toolchain.compile`（1139–1219）每次只编一个源文件；除候选库派生的 `config.link_args`
+  外没有额外输入的入口。
+* 启动器在 `luaL_openlibs`（`launcher.lua:248`）与 `luai_load_bootstrap`（260）之间
+  没有任何 `package.preload` 写入；运行时只在 `package.searchers[2]` 装一个搜索器
+  （`cgen.lua` 的 `install`，405–435）。
+
+设计::
+* `--static-module NAME=PATH` 声明一个静态模块。入口函数名沿用运行时规则
+  （`cgen.lua:380-396`）：`.` 换成 `_`；含连字符时取其后部分。
+  `.c` 用目标编译器编译，`.a`/`.lib` 原样链接。
+* `.c` 需要完整 Lua 头文件：使用候选前缀的 `include_dir`。拿不到时报
+  `ToolchainError "--static-module needs Lua headers"`，附 `lua_prefix`。
+  多文件模块由用户先构建成静态库。
+* 启动器生成 `luai_register_static(L)`：对每个模块声明
+  `int luaopen_X(lua_State *);`，并执行 `package.preload[NAME] = luaopen_X`。
+  调用位置在 `luaL_openlibs` 之后、运行时检查之前。`lua_min.h` 已声明所需 API
+  （`launcher.lua` 注释所列 57–127 行）。
+* 免解包构建会把 `launcher.c` 中所有 `luai_` 标识符改名为 `luai_program_`
+  （`onefile.lua:1694`）。注册函数随之一起改名，不受影响；用户符号禁止以 `luai_` 开头，
+  否则报 `InvalidOptionsError`。
+* 静态模块不计入 `dependencies.libraries`，因此 `selectFileMode` 不再因它退回 extract。
+  只有真正的动态 C 模块仍要求 extract。
+* 静态模块与 `--include` 一样计入 `--max-deps`。
+* `toolchain.compile` 增加 `opts.inputs`（额外源文件、目标文件、库、资源，按序），
+  GCC 放在 `-o` 之后、`link_args` 之前；MSVC 放在 `/link` 之前（库与 `.res`）。
+  两种家族的参数顺序都写成固定、可复现的规则。
+* 静态模块同样用于 POSIX，不限 Windows。
+
+改动点:: `init.lua`（选项与传递）、`analyzer.lua`（见 B2）、`launcher.lua`（注册代码）、
+`toolchain.lua`（`inputs`、`.c` 编译）、`bundler.lua`（材料复制、清单）、
+`onefile.lua`（`selectFileMode`、免解包合并单元）、`manifest.lua`（B15）。
+
+测试:: 新增 `test/static_modules.lua`：
+`.c` 模块与静态库模块各一个；字面 `require` 成功；`no-extract` 被选中且没有
+`.luai/native`；`--luainstaller-extract` 导出后按 RELINKING 重新链接，产物逐字节一致；
+`luai_` 前缀与重复名的拒绝；五个官方 ABI 加 LuaJIT。
+
+=== B2 声明内置模块
+
+现状::
+* 字面 `require` 解析不到时，`analyzer.lua:1903-1907` 直接抛 `ModuleNotFoundError`。
+* `--exclude` 在扫描之后才执行（`discovery.lua:1056-1078`），而且只按路径匹配
+  （173–194），所以对模块名无效。
+* 内置名单写死在 `lua_abi.lua:16-54`。
+
+设计::
+* `ModuleResolver.new` 接受额外的内置名集合，来源是 `--builtin` 加上 `--static-module`
+  的名字。`isBuiltin`（`analyzer.lua:1560-1563`）先查这个集合，返回
+  `type = "builtin"`，trace 原因记为 `declared-builtin` 或 `static-module`。
+* runtime 模式下，tracer 把声明过的名字当作 `builtin_preloads`（`discovery.lua:441-447`）
+  处理。宿主解释器里不存在该模块也不报错。
+* `--builtin` 与 `--include`、`--exclude` 冲突时报 `InvalidOptionsError`。
+
+测试:: 扩展 `test/cli_boundaries.lua` 与 `dependency_limits.lua`：
+字面 `require` 被接受；trace 输出原因；与 `pcall(require, ...)` 的行为一致；
+runtime 模式下同样生效。
+
+=== B3 GUI 子系统
+
+现状::
+* `windowsSubsystemFlags`（`toolchain.lua:270-280`）：MSVC 写死 `/SUBSYSTEM:CONSOLE,<版本>`，
+  GCC 只给版本号。
+* 提取器走 `compileStandalone`（1315–1363），使用同一套参数。
+* `production_edges.lua:855-858` 断言源码中含 `"/SUBSYSTEM:CONSOLE," .. version.msvc` 字面量。
+
+设计::
+* `--windows-subsystem gui`：
+  ** GCC/Clang 用 `-mwindows`，加上原有的子系统版本参数；
+  ** MSVC 用 `/SUBSYSTEM:WINDOWS,<版本>` 加 `/ENTRY:mainCRTStartup`，启动器继续使用 `main`。
+* 适用于最终程序、extract 模式的提取器和内层启动器、免解包合并单元。
+  探测程序（`verifyCandidate`）保持 console，它需要输出版本信息。
+* 提取器在 GUI 模式下用 `CREATE_NO_WINDOW` 启动内层启动器（`onefile.lua:1486` 附近），
+  不建控制台。
+* 同步更新 `production_edges.lua:855-858` 的源码断言，改为检查两种子系统字符串。
+
+测试:: 新增 `test/windows_gui.lua`（仅 Windows）：
+* 读取 PE 可选头的 Subsystem 字段，`gui` 为 2、默认为 3；
+* 子系统版本保持 5.01/5.02；
+* 三种模式（onedir、extract、no-extract）都检查；
+* MinGW i686 与 MSVC x64 各跑一遍。
+
+=== B4 资源与系统链接库
+
+现状:: 没有资源或额外库的入口；`windres`、`rc.exe` 在 `src/` 中没有出现。
+
+设计::
+* `--windows-resource FILE.rc`：
+  ** MSVC 用 `rc.exe /nologo /fo out.res FILE.rc`，`rc.exe` 从 `discoverMsvc` 得到的 SDK 路径定位；
+  ** GCC/Clang 用与编译器同目录、同前缀的 `windres`（如 `i686-w64-mingw32-windres`），
+    `windres -O res -i FILE.rc -o out.res`，包含路径为 `.rc` 所在目录。
+  ** 两种工具链都输出 `.res`，链接时直接作为输入：GNU ld 与 MSVC link 都接受 `.res`。
+  ** 找不到资源编译器时报 `ToolchainError`，并给出所找过的路径。
+* 编译后的 `.res` 复制到 `.luai/build/resources.res`，记录哈希，用作重链接材料。
+  `.rc` 引用的文件（图标、清单）由用户自行管理，luainstaller 不解析 `.rc`。
+* `--link-library NAME`：GCC 用 `-lNAME`，MSVC 用 `NAME.lib`，按出现顺序放在
+  `link_args` 之后，同时加入探测程序的链接，使 B5 的校验覆盖这些库。
+  只接受库名，不接受路径；用户自己的库用 `--static-module`。
+* `test/distribution_licenses.lua:70-80` 禁止中间文件，需要显式放行 `resources.res`。
+
+测试:: 在 `windows_gui.lua` 中加：
+* fixture 带图标、`RT_MANIFEST`、版本信息，检查 PE 资源目录中都存在；
+* `--link-library gdi32` 后导入表含 gdi32；
+* 两次构建逐字节一致（MSVC `/Brepro`、MinGW `--no-insert-timestamp`，`rc.exe` 与 `windres`
+  的输出需验证不含时间戳）。
+
+=== B9 启动器的 Unicode 参数与 GUI 错误显示
+
+现状::
+* `main(int argc, char **argv)`（`launcher.lua:234`），`GetModuleFileNameA`（155）。
+  提取器 `main`（`onefile.lua:1536`）和免解包合并单元的 `main`（1704–1708）同样是 ANSI。
+* 提取器用 ANSI argv 重建内层命令行（`luai_run_inner`，1438–1520；
+  `luai_append_quoted`，1325–1359），并用 `CP_ACP` 转宽字符（315、324、405–426）。
+* 致命错误一律写 stderr：
+  ** 启动器 228、244、251、269；
+  ** DLL 加载 `toolchain.lua:149,154,159`；
+  ** 提取器 1280–1568 共约 20 处。
+* `test/entry_arguments.lua` 是差分测试：两边都经过窄代码页，看不出信息丢失
+  （`test/windows_native.lua:150-151` 的注释已经指出这一点）。
+
+设计::
+* **UTF-8 参数**（`windows_utf8_args`）：
+  ** 启动器用 `CommandLineToArgvW(GetCommandLineW())` 转成 UTF-8，再构造 `arg` 与入口脚本的 `...`；
+  ** `arg[0]` 用 `GetModuleFileNameW` 的 UTF-8 结果；
+  ** 内部用于定位 `.luai/native` 的 `__luai_executable_path` 保持 ANSI，
+    因为 `package.loadlib` 使用 ANSI；路径含 ANSI 以外字符时退而使用 `GetShortPathNameW`，
+    失败则报出明确错误。
+* **致命错误**：生成 `luai_fatal(const char *)`：
+  ** 若 `GetStdHandle(STD_ERROR_HANDLE)` 有效，写 stderr；
+  ** 否则在 GUI 构建中调用 `MessageBoxW`，标题为程序名，消息按 UTF-8 转换，失败时按 ANSI 转换。
+
+  这样测试中 stderr 被重定向时不会弹窗，用户双击运行时能看到对话框。
+  启动器、DLL 加载和提取器的所有致命路径都改为调用它。
+* 新用到的 API 在 Windows XP 上都可用：`GetCommandLineW`、`CommandLineToArgvW`（shell32）、
+  `GetModuleFileNameW`、`GetShortPathNameW`、`MessageBoxW`（user32），都在 B5 白名单内。
+
+测试::
+* 新增 `test/windows_unicode_args.lua`（仅 Windows）：参数 `值`、`中文路径`、`emoji 😀`、
+  含空格与引号的参数；断言 UTF-8 字节与期望**完全相等**，不做差分比较；
+  覆盖 onedir、extract、no-extract；在非 UTF-8 系统代码页（936、1252）下运行。
+* 致命错误：stderr 被重定向时输出到 stderr；检查 GUI 构建的导入表含 `MessageBoxW`。
+
+=== B15 构建清单 v3
+
+现状::
+* `manifest.distribution`（`manifest.lua:223-261`）不记录编译器家族、链接参数、子系统；
+* 静态 Lua 库只记 `runtime/<basename>`，没有哈希（`bundler.lua:2361-2367`）；
+* `manifest.onefile_mode`（`onefile.lua:1796`）没有被序列化；
+* RELINKING 所说的“原始平台链接参数”（`docs/RELINKING.adoc:38-40`）无处可查，
+  例如免解包构建临时追加的 advapi32（`onefile.lua:1907-1910`）。
+
+设计:: 清单版本升为 3，新增 `build` 段（不含构建主机的绝对路径）：
+
+[source,lua]
+----
+build = {
+  compiler_family = "gcc",           -- msvc / gcc / clang / cc
+  file_mode = "no-extract",          -- 实际选用的模式
+  file_mode_reason = "pure-lua-static",
+  windows = {
+    subsystem = "gui",               -- console / gui
+    subsystem_version = "5.01",
+    utf8_args = true,
+    resource = { source_id = "build/resources.res", content_hash = "..." },
+    system_dlls = { "gdi32.dll" },   -- 仅 --system-dll 追加的部分
+  },
+  link_libraries = { "ws2_32", "comctl32" },
+  platform_libraries = { "advapi32" },   -- luainstaller 自己追加的
+  static_runtime = { source_id = "runtime/liblua.a", content_hash = "..." },
+  static_modules = {
+    { name = "yaca.native", kind = "library",
+      source_id = "build/static/yaca.native.a", content_hash = "...",
+      symbol = "luaopen_yaca_native" },
+  },
+}
+----
+
+* 静态模块源文件或库复制到 `.luai/build/static/`，资源复制到 `.luai/build/resources.res`；
+  都纳入 `verifyManifestSources`（`bundler.lua:165-192`）的哈希复核和 `SourceChangedError`。
+* 免解包构建通过 `payload.inc` 携带这些材料，`--luainstaller-extract` 可以导出。
+* 排序与路径规则沿用现有机制：`source_id` 方案、按键排序、不留 `.obj`。
+* 读取方：检查仓库内所有读取清单的代码；对 v2 的读取保持兼容（输出所有权判定只看标记文件）。
+
+测试:: 扩展 `test/reproducible_artifacts.lua`：带静态模块与资源的免解包构建，
+两个检出目录逐字节一致，清单中不含检出路径。
+
+== 重链接文档与材料
+
+`docs/RELINKING.adoc` 及其内嵌副本（`distribution_files.lua:1008-1119`，
+`test/distribution_licenses.lua` 要求逐字节一致）需要更新：
+
+* 13–15、54–56 行：翻译单元不再只有 `launcher.c`，需要加入 `.luai/build/static/` 下的
+  源文件或库、`resources.res`，以及清单中 `build.link_libraries` 与 `platform_libraries`。
+* 24–26 行：说明清单 v3 的 `build` 段，重链接所需参数都在其中。
+* 38–40 行：“原始平台链接参数”改为“清单 `build` 段记录的参数”。
+* 69–79 行：POSIX 示例加入静态模块；新增 MinGW 与 MSVC 示例各一条（含 `.res`、子系统、
+  入口点）。
+* 91–96 行：子系统一段改为 console/gui 两种，并说明 MSVC 的 `/ENTRY:mainCRTStartup`。
+* 106–108 行：需要保留的源码加入静态模块源码与 `.rc`。
+
+== 文档
+
+用户文档只写当前版本，中英文同步。`docs/` 恰好 9 个文件，不新增文件。
+
+* `USAGE.adoc`：新增“Native code in the executable”（静态模块、内置模块、系统库）与
+  “Windows programs”（GUI 子系统、资源、UTF-8 参数）两节；“All options” 加入新选项。
+* `PLATFORMS-NATIVE-LIMITS.adoc`：Windows 一节的代码页一句（101–102）改为：控制台程序的
+  参数是系统代码页，GUI 或 `--windows-utf8-args` 为 UTF-8。
+* `TROUBLESHOOTING.adoc`：资源编译器未找到、`--static-module` 缺头文件、符号冲突。
+* `BUNDLING.adoc`：目录树（27–46）加入 `.luai/build/static/` 与 `resources.res`。
+* `README.adoc` 平台表（183–210）：Windows 行注明 GUI 程序支持。
+* `luainstaller.1`、`CHANGELOG.adoc`（`=== Major changes`、`=== Upgrade notes`：清单 v3）、
+  `IMPLEMENTATION.adoc`（请求路径加入静态模块与资源）。
+
+== 测试与 CI
+
+[cols="2,1,4",options="header"]
+|===
+|测试 |平台 |内容
+|`test/static_modules.lua`（新） |全部 |B1、B2、B15：`.c` 与库模块、no-extract、重链接一致
+|`test/windows_gui.lua`（新） |Windows |B3、B4：子系统、资源、导入表、可复现
+|`test/windows_unicode_args.lua`（新） |Windows |B9：固定字节的 UTF-8 参数、致命错误输出
+|`test/cli_boundaries.lua`、`dependency_limits.lua` |全部 |B2、选项校验
+|`test/reproducible_artifacts.lua` |全部 |B15
+|`test/production_edges.lua` |Linux |子系统源码断言（855–858）；MinGW 交叉审计加入 GUI 构建
+|`test/distribution_licenses.lua` |全部 |放行 `resources.res`；RELINKING 一致
+|===
+
+* 新增 `windows-mingw-i686` CI 作业：MSYS2 安装 `mingw-w64-i686-gcc` 与
+  `mingw-w64-i686-binutils`，构建 32 位官方 Lua 5.4/5.5，运行 `windows_gui`、
+  `windows_unicode_args`、`static_modules`、`onefile_modes`、`entry_arguments`、
+  `static_windows_image`。现有 Windows 作业只用 MSVC x64。
+* `windows-version-matrix` 加跑三个新套件。
+* 物理机补充（记入发布说明，不作发布门槛）：Windows XP SP3、Windows 7 SP1、
+  Windows Server 2008 SP2 上运行 GUI fixture 与 yaca。
+
+== 推进顺序
+
+. `toolchain.compile` 的 `inputs`；B4（资源与系统库）；B3（子系统）。
+. B1、B2、B15（清单 v3、材料、免解包合并单元）。
+. B9（UTF-8 参数、`luai_fatal`）。
+. RELINKING 与内嵌副本、双语文档、CI 作业、yaca 真实用例。
+
+== 验收
+
+. yaca 只用公开选项构建：去掉自写 `linit.c`、编译器包装和 `native.sys_args`；构建命令即
+  <<目标形态>>；产物在 Windows XP SP3、Windows 7 SP1、Windows Server 2008 SP2、Windows 11
+  上运行，结果记入发布说明。
+. 默认选项下控制台程序产物与 1.8.4 一致。
+. 新测试覆盖 B1–B4、B9、B15，官方 Lua 五 ABI、LuaJIT 与 MinGW i686 作业通过。
+. 双语文档、手册、RELINKING 内嵌副本与契约测试一致。
+
+[#目标形态]
+== 目标形态
+
+[source,bat]
+----
+luai -b --file --file-mode no-extract ^
+  --windows-subsystem gui ^
+  --windows-resource native\yaca.rc ^
+  --static-module yaca.native=build\libyaca.a ^
+  --link-library ws2_32 --link-library ole32 --link-library uuid ^
+  --link-library gdi32 --link-library comctl32 ^
+  --lua-prefix build\prefix -o build\out\yaca src\main.lua
+----
+
+`--windows-utf8-args` 随 `gui` 默认开启。应用可直接写 `require("yaca.native")`。
