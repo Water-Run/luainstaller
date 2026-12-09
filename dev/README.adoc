@@ -18,7 +18,7 @@ plan has been removed; its findings, fixes and release evidence remain in the au
 |xref:PLAN.adoc[Roadmap] |Release order and shared delivery gates
 |xref:AUDIT-1.8.3.adoc[1.8.3 audit record] |Findings, fixes, verification limits and release evidence
 |xref:AUDIT-1.8.4.adoc[1.8.4 audit record] |Review findings, fixes, verification and release evidence
-|xref:PLAN-1.8.5.adoc[1.8.5 plan — queued] |Native Windows applications: static modules, GUI subsystem, resources, UTF-8 arguments, manifest v3
+|xref:PLAN-1.8.5.adoc[1.8.5 plan — queued] |Native Windows applications on the v1.8.4 baseline: option table, static modules, GUI subsystem, resources, UTF-8 arguments, manifest v3
 |xref:PLAN-1.9.0.adoc[1.9.0 draft — queued] |o1/o2/o3 runtime optimization research
 |===
 
