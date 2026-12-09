@@ -507,6 +507,7 @@ end
 local ERROR_DETAIL_FIELDS = {
     "step", "option", "path", "reason", "compiler", "library_path", "lua_prefix",
     "lua_abi", "onefile_mode", "host_os", "host_arch", "target_os", "target_arch",
+    "compiler_arch", "interpreter_arch", "library_arch",
     "win32_error", "command", "output",
 }
 local MAX_ERROR_DEPTH = 5

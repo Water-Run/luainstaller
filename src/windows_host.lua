@@ -8,13 +8,16 @@ File:
 Date:
     2026-10-06
 Updated:
-    2026-10-19
+    2026-12-09
 ]]
 
 local M = {}
-local loaded, load_error, compiler_context, loaded_path, source_id
-local configured_cc
+local loaded, load_error, load_details, compiler_context, loaded_path, source_id
+local configured_cc, configured_family
 local windows = package.config:sub(1, 1) == "\\"
+
+-- IMAGE_FILE_MACHINE_* values of the helper DLL.
+local PE_MACHINES = { [0x014c] = "x86", [0x8664] = "x86_64", [0xaa64] = "arm64", [0x01c4] = "arm" }
 
 local function records(data)
     local out, position = {}, 1
@@ -95,19 +98,87 @@ local function batch_path(value)
     return '"' .. value:gsub("/", "\\"):gsub("%%", "%%%%") .. '"'
 end
 
+-- The helper DLL is loaded into this interpreter, so it must match the
+-- interpreter's architecture. LUAI_HOST_CC selects a compiler for it alone
+-- when the build's target compiler produces code for another architecture.
 local function requested_compiler()
-    if configured_cc then return configured_cc end
-    local value = os.getenv("LUAI_CC") or os.getenv("CC")
-    if value and value ~= "" then return value end
-    for index = 1, #(arg or {}) do
-        if arg[index] == "--cc" then return arg[index + 1] end
-        local selected = arg[index]:match("^%-%-cc=(.+)$")
-        if selected then return selected end
+    local host_cc = os.getenv("LUAI_HOST_CC")
+    if host_cc and host_cc ~= "" then return host_cc, nil, "LUAI_HOST_CC" end
+    if configured_cc then return configured_cc, configured_family, "cc" end
+    local value = os.getenv("LUAI_CC")
+    if value and value ~= "" then return value, nil, "LUAI_CC" end
+    value = os.getenv("CC")
+    if value and value ~= "" then return value, nil, "CC" end
+end
+
+function M.configure(cc, family)
+    if (cc or family) and not loaded then
+        configured_cc, configured_family = cc, family
+        load_error, load_details = nil, nil
     end
 end
 
-function M.configure(cc)
-    if cc and not loaded then configured_cc = cc; load_error = nil end
+-- Structured detail for the last failed bootstrap: step, path, compiler, cause.
+function M.failureDetails()
+    if not load_details then return nil end
+    local copy = {}
+    for key, value in pairs(load_details) do copy[key] = value end
+    return copy
+end
+
+local function process_arch()
+    -- PROCESSOR_ARCHITECTURE describes this process, also under WOW64.
+    local value = tostring(os.getenv("PROCESSOR_ARCHITECTURE") or ""):lower()
+    return ({ amd64 = "x86_64", x86 = "x86", arm64 = "arm64", arm = "arm" })[value] or value
+end
+
+local function pe_machine(name)
+    local handle = io.open(name, "rb")
+    if not handle then return nil end
+    local head = handle:read(4096) or ""
+    handle:close()
+    if head:sub(1, 2) ~= "MZ" or #head < 64 then return nil end
+    local a, b, c, d = head:byte(0x3d, 0x40)
+    local offset = a + b * 256 + c * 65536 + d * 16777216
+    if offset + 6 > #head or head:sub(offset + 1, offset + 4) ~= "PE\0\0" then return nil end
+    local low, high = head:byte(offset + 5, offset + 6)
+    return PE_MACHINES[low + high * 256]
+end
+
+-- Explain a failed package.loadlib of the helper. Returns message, details.
+local function describe_load_failure(dll, open_error, open_stage, compiler_label, interpreter_arch)
+    local helper_arch = pe_machine(dll)
+    interpreter_arch = interpreter_arch or process_arch()
+    if helper_arch and interpreter_arch ~= "" and helper_arch ~= interpreter_arch then
+        return string.format("The C compiler builds %s code, but the Lua interpreter running "
+            .. "luainstaller is %s. Use an interpreter and a compiler for the same architecture, or set "
+            .. "LUAI_HOST_CC to a compiler that builds %s code for luainstaller's own helper.",
+            helper_arch, interpreter_arch, interpreter_arch), {
+                step = "load", path = dll, compiler = compiler_label, reason = "architecture-mismatch",
+                compiler_arch = helper_arch, interpreter_arch = interpreter_arch, cause = tostring(open_error),
+            }
+    end
+    return "Cannot load luainstaller's native Windows helper", {
+        step = "load", path = dll, compiler = compiler_label, reason = open_stage,
+        cause = tostring(open_error),
+    }
+end
+M.describeLoadFailure = describe_load_failure
+
+local BUILD_FILES = { "host.c", "host.def", "host.obj", "host.lib", "host.exp", "host.dll", "build.cmd",
+    "build.log", "compiler.txt", "include.txt", "lib.txt", "path.txt" }
+
+local function remove_build_directory(root, reference)
+    for _, name in ipairs(BUILD_FILES) do os.remove(root .. "\\" .. name) end
+    os.execute('rmdir "' .. reference .. '" >NUL 2>&1')
+end
+
+local function fail_bootstrap(message, details, root, reference)
+    details = details or {}
+    details.type, details.message = nil, nil
+    load_error, load_details = message, details
+    if root then remove_build_directory(root, reference) end
+    return nil, load_error
 end
 
 local function bootstrap()
@@ -142,7 +213,7 @@ local function bootstrap()
     if not username or username == "" or username:find('[%c"]') then
         return nil, "Windows needs a valid USERNAME environment value"
     end
-    local cc = requested_compiler()
+    local cc, cc_family, cc_source = requested_compiler()
     if cc and not batch_path(cc) then return nil, "the compiler path is invalid" end
     local suffix = tostring(os.time()) .. "-" .. tostring({}):gsub("[^%w]", "")
     local root, reference
@@ -196,7 +267,9 @@ local function bootstrap()
     end
     if cc then
         local name = cc:match("[^/\\]+$"):lower()
-        compile(cc, name == "cl" or name == "cl.exe" or name:find("clang%-cl") ~= nil)
+        local msvc = cc_family == "msvc"
+            or (cc_family == nil and (name == "cl" or name == "cl.exe" or name:find("clang%-cl") ~= nil))
+        compile(cc, msvc)
     else
         compile("cl.exe", true)
         compile("gcc.exe", false)
@@ -217,17 +290,27 @@ local function bootstrap()
     wrote, err = write_file(root .. "\\build.cmd", table.concat(lines, "\r\n") .. "\r\n")
     if not wrote then return nil, tostring(err) end
     local command = '"' .. reference .. '\\build.cmd"'
+    local compiler_label = cc and (cc .. " (" .. cc_source .. ")") or "cl.exe, gcc.exe, clang.exe or Visual Studio"
     if not succeeded(os.execute(command)) then
-        load_error = "Cannot compile native Windows support. Use a native C compiler's command prompt or LUAI_CC.\n"
-            .. tostring(read_file(root .. "\\build.log") or "compiler did not produce a log")
-        return nil, load_error
+        local log = tostring(read_file(root .. "\\build.log") or "compiler did not produce a log")
+        return fail_bootstrap("Cannot compile native Windows support. Use a native C compiler's command prompt or LUAI_CC.\n"
+            .. log, { step = "compile", compiler = compiler_label, output = log }, root, reference)
     end
-    local open, open_error = package.loadlib(root .. "\\host.dll", "luaopen_luainstaller_windows_host")
-    if not open then load_error = tostring(open_error); return nil, load_error end
+    local dll = root .. "\\host.dll"
+    local open, open_error, open_stage = package.loadlib(dll, "luaopen_luainstaller_windows_host")
+    if not open then
+        local message, details = describe_load_failure(dll, open_error, open_stage, compiler_label)
+        return fail_bootstrap(message, details, root, reference)
+    end
     local called, module = pcall(open)
     if not called or type(module) ~= "table" or type(module.request) ~= "function" then
-        load_error = "Cannot bind the running interpreter's Lua DLL API: " .. tostring(module)
-        return nil, load_error
+        local interpreter = arg and arg[-1] or nil
+        return fail_bootstrap("The Lua interpreter running luainstaller does not expose the Lua C API: it neither "
+            .. "exports lua_* functions nor imports a Lua DLL. Use a Lua interpreter linked against a Lua DLL, "
+            .. "or link the interpreter with its Lua API exported.", {
+                step = "bind", path = interpreter, compiler = compiler_label,
+                cause = called and "the helper found no Lua API" or tostring(module),
+            }, root, reference)
     end
     loaded, loaded_path = module, root .. "\\host.dll"
     compiler_context = { cc = cc, environment = {} }
@@ -280,12 +363,6 @@ end
 function M.peek(operation, ...)
     if not loaded then return false, "native Windows host is not loaded" end
     return M.call(operation, ...)
-end
-
-function M.compiler()
-    local module, err = bootstrap()
-    if not module then return nil, err end
-    return compiler_context
 end
 
 function M.execute(executable, arguments, environment, timeout, output_limit, working_directory)

@@ -481,10 +481,10 @@ local function analyzeContext(opts, config)
     moon_contexts[normalized] = moon_contexts[opts]
     if package.config:sub(1, 1) == "\\" then
         local native = require("luainstaller.windows_host")
-        native.configure(normalized.cc)
+        native.configure(normalized.cc, normalized.cc_family)
         local ready, native_error = native.call("pid")
         if not ready then
-            return nil, makeError("ToolchainError", native_error)
+            return nil, makeError("ToolchainError", native_error, native.failureDetails())
         end
     end
     if config.default_mode and (normalized.mode == nil or normalized.mode == "") then

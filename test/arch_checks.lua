@@ -130,5 +130,23 @@ assert(unknown_pe == nil and unknown_err:find("0x1234", 1, true), unknown_err)
 assert(binary_info.elfMachine(write("prog", elf_object(3))) == "x86")
 assert(binary_info.executableMachine(not_archive) == nil)
 
+-- The Windows helper loader explains architecture mismatches. The function
+-- only reads the DLL header, so synthetic images cover it on every host.
+local windows_host = dofile("src/windows_host.lua")
+local x86_dll = write("x86-host.dll", pe_image(0x014c))
+local message, details = windows_host.describeLoadFailure(x86_dll, "%1 is not a valid Win32 application.",
+    "open", "gcc.exe (LUAI_CC)", "x86_64")
+assert(message:find("builds x86 code, but the Lua interpreter running luainstaller is x86_64", 1, true), message)
+assert(message:find("LUAI_HOST_CC", 1, true), message)
+assert(details.step == "load" and details.reason == "architecture-mismatch")
+assert(details.compiler_arch == "x86" and details.interpreter_arch == "x86_64")
+assert(details.path == x86_dll and details.compiler == "gcc.exe (LUAI_CC)")
+local same_message, same_details = windows_host.describeLoadFailure(x86_dll, "missing dependency", "open",
+    "gcc.exe (LUAI_CC)", "x86")
+assert(same_message == "Cannot load luainstaller's native Windows helper", same_message)
+assert(same_details.cause == "missing dependency" and same_details.reason == "open")
+local _, unreadable = windows_host.describeLoadFailure(path.join(root, "missing.dll"), "gone", "open", "cl", "x86")
+assert(unreadable.reason == "open" and unreadable.compiler_arch == nil)
+
 assert(fs.removeTree(root))
 print("architecture checks ok")

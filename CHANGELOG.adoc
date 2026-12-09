@@ -20,6 +20,14 @@ truth for the exact contents of a published version.
   bundles, which previously ignored `cc` and `lua`.
 * A compiler whose name does not reveal its kind, such as a wrapper script,
   is identified from its `--version` or `/?` banner.
+* Windows: when luainstaller's native helper cannot be loaded, the error
+  names the step, the DLL and the compiler. An interpreter and compiler of
+  different architectures, or an interpreter that does not expose the Lua C
+  API, are reported as such instead of as a raw `loadlib` message. The new
+  `LUAI_HOST_CC` selects a separate compiler for the helper, and a failed
+  helper build no longer leaves its directory behind.
+* A compiler that builds code for another architecture than the target is
+  reported before the toolchain probe runs.
 * The static Lua archive check reads only the archive header and its first
   object member, so archives larger than 64 MiB work. Import libraries and
   archives built for another architecture are rejected with a clear message.

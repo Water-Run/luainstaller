@@ -1859,6 +1859,20 @@ local function verifyCandidate(config, candidate)
             source = candidate.source,
         })
     end
+    -- A compiler for another architecture links fine but produces a probe
+    -- that cannot run here; say so instead of reporting a failed run.
+    local probe_arch = binary_info.executableMachine(executable_path)
+    local target_arch = platform.normalizeArch(config.profile.target_arch)
+    if probe_arch and target_arch ~= "unknown" and probe_arch ~= target_arch then
+        cleanupProbeDirectory(directory)
+        return nil, makeError("ToolchainError", string.format(
+            "The C compiler builds %s code but the target is %s", probe_arch, target_arch), {
+                compiler = config.cc,
+                compiler_arch = probe_arch,
+                target_arch = target_arch,
+                source = candidate.source,
+            })
+    end
     if config.host.os == "windows" and config.runtime_path then
         local runtime_copy = normalizePath(directory .. "/" .. path.basename(config.runtime_path))
         if runtime_copy ~= normalizePath(config.runtime_path) then
