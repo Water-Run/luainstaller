@@ -1,107 +1,238 @@
-= luainstaller 1.9.0：产物运行效率优化草案
+= luainstaller 1.9.0：原生 Windows 应用打包
 :toc:
 :sectanchors:
 
-状态：排队。1.8.3 的质量修复、原生门禁和公开发布验收已完成；
-本计划的优化实验与功能实现尚未开始。
+状态：排队。本版替代原定的产物运行效率优化，后者顺延至 xref:PLAN-1.10.0.adoc[1.10.0]。
+总路线见 xref:PLAN.adoc[开发计划]。
 
-o1、o2、o3 从原定 1.8.0 调整至 1.9.0。既有质量修复见
-xref:AUDIT-1.8.x.adoc[1.8.x 审计]，本轮质量结论见
-xref:AUDIT-1.8.3.adoc[1.8.3 审计]，总路线见 xref:PLAN.adoc[开发计划]。
+== 来源
 
-三档是 luainstaller 为生成产物提供的运行效率优化策略，目标是让打包后的应用运行得更好。
-具体优化集合、档位边界、默认值和性能门槛在基准后确定。
-编译与打包速度不属于优化目标；构建耗时和构建内存只用于衡量优化成本。
+问题来自 https://github.com/Water-Run/yaca[yaca] 1.0.0 的实际打包。yaca 是一个
+Windows 图形程序，要求：
 
-== 先测量产物运行
+* 单个 exe，免解包直接启动；
+* 自带原生 C 代码（Win32 界面、Mbed TLS、子进程），静态链接；
+* GUI 子系统，带图标、清单和版本信息；
+* 32 位，Windows XP SP3 到 Windows 11 都能运行。
 
-基线固定为已验收并发布的 `v1.8.3`
-（`d30c38a017c586820d913be1e7e73eeae0a6a955`），据此生成关闭新优化的对照产物。
-这里的关闭指保留 1.8.3 行为，不把现有编译参数改成 `-O0` 来放大对比收益。
-1.8.3 修复前后的差异单独保留，不能计入 1.9.0 的优化收益。
-扩展 `tools/benchmark-real-world.sh` 的实际运行负载与数据采集，不能只比较分析或打包耗时。
-固定输入、工作量、宿主环境和运行时，保存命令、环境元数据与原始样本。
+在 `v1.8.3`（`d30c38a017c586820d913be1e7e73eeae0a6a955`）上这些都做到了，
+但要靠下面五处绕行。1.9.0 的目标是让这类程序只用公开选项就能构建，
+把这些绕行全部去掉：
 
-[cols="2,4",options="header"]
-|===
-|类别 |指标与用途
-|执行效率
-|真实工作负载的吞吐、总执行时间、响应延迟和尾部延迟；作为主要收益指标
-|启动开销
-|进程启动到应用就绪、首次模块加载和单文件解包的耗时；与稳态执行分开报告
-|运行资源
-|产物运行期间的峰值/稳态内存、CPU 消耗和临时空间；核对速度提升的代价
-|稳定性
-|重复运行的分布、波动和失败率，覆盖持续运行与短命令两种场景
-|采用成本
-|编译耗时、构建峰值内存、产物体积；用作成本约束，不计为运行加速收益
-|===
+. 自建 `liblua.a`：原生代码、Mbed TLS 和证书都编进 Lua 静态库，用自写的 `linit.c`
+  在 `package.preload` 里注册模块，让 luainstaller 把它当成纯 Lua 程序。
+. 应用代码通过 `package.preload` 取模块，避免字面 `require` 触发扫描报错。
+. 用 `LUAI_CC` 指向一个 `.cmd` 编译器包装脚本：解析参数，链接可执行文件时追加
+  `-mwindows`、资源对象和库。脚本名必须含 `gcc`。
+. gdi32、comctl32 的 11 个函数改为运行时 `GetProcAddress` 加载，绕过静态运行时校验。
+. 用同一个静态库另外链接一个 32 位 `lua.exe`（带 `-Wl,--export-all-symbols`），
+  用它来运行 luainstaller。
 
-样本覆盖短脚本、计算密集型程序、多模块应用、MoonScript、C 模块、FFI 和动态加载，
-同时覆盖目录、解包单文件和免解包单文件。每个样本固定实际工作量并核对计算结果，
-包含没有明显优化空间的对照，避免只选择获益场景。
+== 问题清单
 
-官方 Lua 五 ABI 与 LuaJIT 分开报告。LuaJIT 分别测量 JIT 开/关、预热前后；
-区分首次启动与重复启动、冷/热文件缓存。对照与候选交错运行，控制后台负载。
-先做预实验确定采样次数、波动处理和回退预算，再评估各档；保留中位数、尾部与原始数据。
+以下各项都已在 `v1.8.3` 上复现或对照源码确认。行号指 `v1.8.3`。
 
-打包器的终端动效不参与运行收益统计。产物仍执行相同的应用逻辑，不能通过删减工作量
-或改变输出制造性能提升。
+=== B1 原生代码进不了免解包单文件
 
-== 候选策略
+`src/onefile.lua:1747` 起：只要依赖里有原生模块，单文件就只能用 extract；
+显式 `--file-mode no-extract` 报 `Native C modules require extract mode`。
+也没有办法把 C 源码或静态库编进启动器。
+
+绕行：上文 1。
+
+目标：新增静态模块选项，例如 `--static-module NAME=PATH`（`PATH` 为 `.c`、`.a`
+或 `.lib`），编译或链接进启动器，并在 `package.preload` 注册 `luaopen_NAME`。
+这类模块算作静态依赖，允许 no-extract。
+
+=== B2 依赖扫描无法声明内置模块
+
+字面 `require("yaca.native")` 在 analyze 和 build 时报 `ModuleNotFoundError`。
+`--exclude yaca.native`、`--exclude native` 都不起作用（已验证）。
+
+绕行：上文 2。
+
+目标：B1 注册的模块自动视为已解析；另提供 `--builtin NAME`，用于由静态 Lua 库
+或宿主程序自行预载的模块。
+
+=== B3 不能选择 GUI 子系统
+
+`src/toolchain.lua:270-280`：GCC/Clang 只设置子系统版本，MSVC 固定为
+`/SUBSYSTEM:CONSOLE`。GUI 程序启动时会多出一个控制台窗口。
+
+绕行：上文 3。
+
+目标：`--windows-subsystem console|gui`，默认 `console`。GCC/Clang 用 `-mwindows`，
+MSVC 用 `/SUBSYSTEM:WINDOWS,<版本>` 加 `/ENTRY:mainCRTStartup`，启动器继续使用
+`main`。子系统版本保持现有的 5.01 / 5.02 / 6.02。
+
+=== B4 不能加入资源和额外链接输入
+
+没有办法嵌入图标、清单、版本信息，也不能追加目标文件或系统库。
+
+绕行：上文 3。
+
+目标：
+
+* `--windows-resource FILE.rc`：GCC 用 `windres`，MSVC 用 `rc.exe` 编译后链接；
+* `--link-library NAME`：追加系统库，可重复。
+
+两者都写进构建清单和重链接材料。
+
+=== B5 静态运行时校验的系统 DLL 白名单过窄
+
+`src/toolchain.lua:1466-1482` 只接受 kernel32、ntdll、msvcrt、advapi32、user32、
+shell32、ole32、ws2_32、ucrtbase，以及 `api-ms-win-*`、`ext-ms-win-*`。
+导入 gdi32、comctl32、comdlg32 时报 `probe imports a non-system DLL: comctl32.dll`，
+任何正常的 GUI 程序都会被拒绝。`:1453` 还拒绝延迟导入。
+
+绕行：上文 4。
+
+目标：白名单扩展为随 Windows 安装在 System32 的常用库，至少包括 gdi32、comctl32、
+comdlg32、oleaut32、shlwapi、version、winmm、imm32、uxtheme、crypt32、secur32、
+iphlpapi、wininet、winhttp、psapi、dbghelp、userenv、netapi32、mpr、rpcrt4、
+setupapi、winspool.drv、msimg32、wsock32；另提供 `--system-dll NAME` 补充。
+白名单只判断“是否系统自带”，不判断最低 Windows 版本，后者由应用负责。
+
+=== B6 Windows 主机桥绑定在当前解释器上
+
+`src/windows_host.lua:180-227` 用 `LUAI_CC` 指定的编译器现编 `host.dll`，再用
+`package.loadlib` 加载进运行 luainstaller 的解释器。`src/windows_host_source.lua:125-144`
+从主程序导出表或它导入的 Lua DLL 里绑定 Lua C API。因此：
+
+* 解释器和目标编译器的位数必须一致。64 位 `lua55.exe` 配 32 位 GCC 时加载失败；
+* 静态链接、不导出 Lua API 的解释器无法使用。
+
+失败时只显示 `ToolchainError: %1 \xB2\xBB\xCA\xC7...`（中文系统的
+ERROR_BAD_EXE_FORMAT），看不出是哪一步、为什么失败。
+
+绕行：上文 5。
+
+目标：
+
+* 启动前比较编译器目标（`-dumpmachine` 或 `cl` 横幅）与解释器位数，不一致时直接说明原因
+  和解决办法；
+* 主机桥加载失败时报告步骤、DLL 路径和 Windows 错误码；
+* 指南写明对解释器的要求（位数、导出 Lua API）。
+
+=== B7 目标架构只取自解释器进程
+
+`src/platform.lua:92-104` 用 `PROCESSOR_ARCHITECTURE` 判断目标架构，也就是运行
+luainstaller 的解释器的位数。没有 `--target-arch`。64 位解释器加 32 位静态库时，
+报 `Lua prefix does not contain a library for the required runtime profile`，
+没有提到位数。
+
+目标：新增 `--target-arch`，与 `--target-os` 一样只做断言，不做交叉编译；
+与解释器、编译器、静态库任一不一致时给出具体诊断。
+
+=== B8 诊断信息不足
+
+* `StaticLuaUnavailableError` 的原因保存在 `error.cause`（`src/onefile.lua:1759`），
+  文本输出和 `--verbose` 都不显示。上文 B5 的真实原因只能通过 Lua API 查到。
+* Windows 系统消息是 ANSI 代码页字节，`src/cli_present.lua:247-258` 把非 UTF-8 字节
+  转义成 `\xNN`，中文系统上无法阅读。
+* JSON 输出同样只有一句 message，没有步骤和原因链。
+
+目标：文本输出逐级显示原因链；Windows 错误统一用 `FormatMessageW` 转成 UTF-8，
+或附带错误码；错误对象记录失败步骤。
+
+=== B9 生成的启动器只面向控制台
+
+* `src/launcher.lua:234` 使用 `main(int argc, char **argv)`，`:155` 使用
+  `GetModuleFileNameA`。命令行参数和程序路径是 ANSI 代码页，含非 ANSI 字符时丢失。
+  把中文名文件夹拖到 exe 上，应用拿到的路径就是错的。
+* 启动失败只写 stderr（`src/launcher.lua:249`、`:269`，`src/onefile.lua:1280-1513`）。
+  GUI 子系统下没有控制台，用户什么都看不到。
+
+yaca 目前对前者没有绕行，是已知缺陷。
+
+目标：
+
+* `--windows-utf8-args`：用 `GetCommandLineW` 和 `CommandLineToArgvW` 生成 UTF-8 的 `arg`，
+  程序路径用 `GetModuleFileNameW`。`--windows-subsystem gui` 时默认开启，控制台程序
+  默认保持现状。
+* GUI 子系统下，启动器的致命错误改为 `MessageBoxW` 显示。
+
+=== B10 编译器族靠文件名判断
+
+`src/toolchain.lua:229-238` 按文件名是否含 `cl`、`clang`、`gcc` 判断参数风格。
+包装脚本必须起名为 `*gcc*`。
+
+目标：先按名称判断，判断不了时探测 `--version` / `-dumpmachine`；另提供 `--cc-family`。
+B3、B4 完成后，大多数场景不再需要包装脚本。
+
+=== B11 两个命令的选项不一致
+
+`docs/USAGE.adoc` 的选项表把 `--color`、`--format` 等列在一起，只用一句话说明
+`luai` 输出纯文本。`luai -b ... --no-color` 报 `unknown option for bundle`。
+
+目标：`luai` 接受并忽略这些展示类选项；或者在文档中把它们单列为长命令专用。
+
+=== B12 Windows 目录模式不接受纯静态前缀
+
+指向只有 `liblua.a` 的前缀时，目录模式报
+`Lua prefix does not contain a library for the selected Lua ABI`，原因是
+`Windows prefix does not contain a matching Lua DLL`（位数一致的 32 位解释器上同样复现）。
+指南建议先用目录模式排查问题，但静态构建没法这样做。
+
+目标：没有原生模块时，目录模式也允许静态前缀。
+
+=== B13 静态库读取上限 64 MiB
+
+`src/toolchain.lua:1724` 一次读入整个静态库并限制为 64 MiB。yaca 的库为 2.5 MB，
+目前没问题；带 OpenSSL、ICU 等大库的应用可能超限。
+
+目标：提高上限或改为流式读取和计算摘要。
+
+== 目标形态
+
+1.9.0 完成后，yaca 的打包应当只需要：
+
+[source,bat]
+----
+luai -b --file --file-mode no-extract ^
+  --windows-subsystem gui ^
+  --windows-resource native\yaca.rc ^
+  --static-module yaca.native=build\libyaca.a ^
+  --link-library ws2_32 --link-library comctl32 ^
+  --lua-prefix build\prefix -o build\out\yaca src\main.lua
+----
+
+不再需要自写 `linit.c`、编译器包装、GDI 运行时加载和专用解释器。
+
+== 优先级
 
 [cols="1,3,4",options="header"]
 |===
-|候选档 |倾向 |待验证的产物运行优化
-|o1
-|成本较低、适用面较广
-|优化生成程序的初始化与模块查找，减少运行时重复工作；选择有实测收益的生成 C 配置
-|o2
-|更积极的运行优化
-|依据应用热点优化模块加载、数据布局和生成代码，组合有效的编译/链接选项，比较吞吐与内存变化
-|o3
-|显式选择、允许较高构建成本
-|评估 LTO、PGO 等策略对实际产物的收益；使用代表性的运行样本训练，并在独立负载上验收
+|级别 |项目 |理由
+|P0 |B1、B3、B4、B5、B9 |GUI 程序没有这些就无法正常发布，或者只能深度绕行
+|P1 |B2、B6、B7、B8 |有绕行，但很难自己定位；属于诊断和易用性
+|P2 |B10、B11、B12、B13 |一致性与边界问题
 |===
 
-上表是候选方向，不是最终档位定义。每项策略记录作用位置、运行收益、适用条件、
-额外成本与关闭方式，再据数据组合成三档。o1/o2/o3 不直接等同于编译器的 -O 参数。
-构建缓存、文件复制提速、探测缓存和打包流程提速不列入本轮候选。
+== 约束
 
-Lua 代码仍由所选 Lua 或 LuaJIT 执行；只优化启动器的 C 编译参数，不能推导出应用热循环
-也会加速。需要先定位产物运行中的真实热点，再选择能作用于该热点的方案。
-预编译的 Lua 运行库、C 模块与 FFI 库也不会因启动器选项改变而自动得到优化。
+* 现有控制台程序的默认行为不变。新行为都由新选项开启，或只在 `--windows-subsystem gui`
+  下生效。
+* 新增的 API 都在 Windows XP 上可用：`GetCommandLineW`、`CommandLineToArgvW`、
+  `GetModuleFileNameW`、`MessageBoxW`。
+* MSVC 与 MinGW 行为一致；两个命令、Lua API 和 JSON 输出同步提供。
+* 新选项写进构建清单和重链接材料，`docs/RELINKING.adoc` 与内嵌副本保持一致。
+* 双语指南同步更新：新增“Windows 图形程序”一节，故障排查补充位数不一致、
+  非系统 DLL、非 ASCII 参数三类问题。
 
-LTO/PGO 按编译器、运行库和链接方式实际探测；不具备条件时给出明确诊断。
-不预设改写用户 Lua 源码。若数据支持引入源码变换，先单独论证语义与可调试性，
-再决定是否纳入某一档。
+== 验收
 
-== 正确性约束
+. 新增测试样本：带 C 模块、图标资源、GUI 子系统的 Windows 程序；Unicode 参数；
+  导入表检查（只含系统 DLL）。
+. 诊断测试：位数不一致、非系统 DLL、中文区域设置下的系统错误消息。
+. yaca 作为真实用例：只用公开选项构建，去掉上述五处绕行；产物在 Windows XP SP3、
+  Windows 7 SP1、Windows Server 2008 SP2 和 Windows 11 上运行。
+. 现有官方 Lua 五 ABI 与 LuaJIT 门禁全部通过，控制台程序产物逐字节或按行为对照不变。
 
-与关闭优化的产物做差异验证：计算结果、输出、退出码、错误、模块加载顺序、调用副作用、
-数值行为和 LuaJIT 开关保持一致。启动与模块查找优化继续遵守 `require` 的既有语义。
+== 推进顺序
 
-涉及加载或源码变换时，额外验证调试行号、反射、求值顺序和异常路径。
-保留原始材料与可重链接能力；输出保护、配额、锁和发布事务的现有回归继续执行。
-如果策略保存 PGO 数据等产物相关材料，记录输入、运行时、编译器和策略身份，
-在不匹配时拒绝复用。
-
-== 接口草案
-
-两种 CLI 和 Lua API 提供关闭优化及 o1/o2/o3 的选择。确切选项名在基准后定稿，
-接入 1.8.0 的命令描述、帮助、文本/JSON 渲染和覆盖清单。
-结果记录请求策略、实际策略和回退原因；默认策略由运行收益与兼容性数据决定。
-
-动态输入、能力不足、无效档位和优化失败都给出明确诊断。
-指南说明各档适用的运行负载，以及额外编译成本、内存/体积变化和已知回退场景。
-
-== 推进顺序与交付
-
-. 固定关闭优化的产物与运行负载，公开可重复的测量方法和数据格式。
-. 按产物运行热点制作可独立比较的候选，先完成语义对照。
-. 预先设定运行收益、回退和成本验收线，确定三档集合与默认值。
-. 接入 CLI/API 和诊断，执行功能、可靠性及产物运行性能矩阵。
-. 报告吞吐、延迟、启动与运行内存的变化，以及额外构建成本和退化场景；完成双语指南和发布验收。
-
-进入实现前需要确定：主要运行瓶颈、每档稳定收益、默认策略、平台能力差异和回退预算。
-最终仍要求官方 Lua 与 LuaJIT 原生门禁、独立安装、源码身份和公开附件验收。
+. B5、B8：改动小，先让失败原因可见。
+. B3、B4、B10：GUI 子系统、资源、链接输入。
+. B1、B2：静态模块与内置模块声明。
+. B9：启动器的 Unicode 参数与 GUI 错误显示。
+. B6、B7、B11、B12、B13，然后补齐文档、测试与发布验收。
