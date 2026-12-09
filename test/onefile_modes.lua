@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-12
 Updated:
-    2026-10-20
+    2026-12-09
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -92,6 +92,30 @@ local called, failure = pcall(function()
             })
             assert(relink_ran and relink_output:find("direct-pure-lua", 1, true), relink_output)
         end
+    end
+    -- A prefix holding only a static Lua archive also builds directory bundles.
+    local static_native = toolchain.resolve({ require_static = true })
+    if static_native and static_native.library_path then
+        local prefix = path.join(root, "static-only")
+        assert(fs.makeDirectory(path.join(prefix, "lib")))
+        assert(fs.copyFile(static_native.library_path,
+            path.join(prefix, "lib/" .. path.basename(static_native.library_path))))
+        if static_native.include_dir then
+            assert(fs.makeDirectory(path.join(prefix, "include")))
+            for _, header in ipairs({ "lua.h", "luaconf.h", "lualib.h", "lauxlib.h" }) do
+                local source = path.join(static_native.include_dir, header)
+                if fs.pathType(source) == "file" then
+                    assert(fs.copyFile(source, path.join(prefix, "include/" .. header)))
+                end
+            end
+        end
+        local built = api.bundle({ entry = entry, mode = "onedir", lua_prefix = prefix,
+            out = path.join(root, "static-dir") })
+        assert(built.ok, built.error and require("luainstaller.cli_present").errorText(built.error, true))
+        assert(built.toolchain.link_mode == "static", tostring(built.toolchain.link_mode))
+        local ran, output = process.outputCommand(built.executable, {"literal & % arg"},
+            {LUA_PATH="", LUA_CPATH=""})
+        assert(ran and output:find("direct-pure-lua", 1, true), output)
     end
     local native, native_error = toolchain.resolve()
     assert(native, native_error and native_error.error.message)

@@ -1429,8 +1429,30 @@ local function findLinkedRuntime(config, executable, environment)
     return nil, output
 end
 
-local function verifyStaticWindowsImage(executable)
-    local data, read_error = fs.readRegularFile(executable, 16 * 1024 * 1024)
+-- DLLs installed with Windows in System32. Membership says nothing about the
+-- oldest Windows version that ships a DLL; that remains the application's call.
+local SYSTEM_DLLS = {}
+for _, name in ipairs({
+    "kernel32.dll", "ntdll.dll", "msvcrt.dll", "advapi32.dll", "user32.dll", "shell32.dll",
+    "ole32.dll", "ws2_32.dll", "ucrtbase.dll", "gdi32.dll", "comctl32.dll", "comdlg32.dll",
+    "oleaut32.dll", "shlwapi.dll", "version.dll", "winmm.dll", "imm32.dll", "uxtheme.dll",
+    "crypt32.dll", "secur32.dll", "iphlpapi.dll", "wininet.dll", "winhttp.dll", "psapi.dll",
+    "dbghelp.dll", "userenv.dll", "netapi32.dll", "mpr.dll", "rpcrt4.dll", "setupapi.dll",
+    "winspool.drv", "msimg32.dll", "wsock32.dll", "bcrypt.dll", "ncrypt.dll", "dwmapi.dll",
+}) do SYSTEM_DLLS[name] = true end
+
+function M.isSystemDll(name)
+    return SYSTEM_DLLS[tostring(name):lower()] == true
+end
+
+-- opts.system_dlls adds accepted names; opts.max_bytes bounds the read;
+-- opts.label names the image in messages ("probe" or "executable").
+local function verifyStaticWindowsImage(executable, opts)
+    opts = opts or {}
+    local extra_dlls = {}
+    for _, name in ipairs(opts.system_dlls or {}) do extra_dlls[tostring(name):lower()] = true end
+    local label = opts.label or "probe"
+    local data, read_error = fs.readRegularFile(executable, opts.max_bytes or 16 * 1024 * 1024)
     if not data then return nil, read_error end
     local function u16(position)
         local a, b = data:byte(position, position + 1)
@@ -1493,9 +1515,6 @@ local function verifyStaticWindowsImage(executable)
         return nil, "invalid PE import directory"
     end
     local last = position + import_size - 1
-    local system = { ["kernel32.dll"]=true, ["ntdll.dll"]=true, ["msvcrt.dll"]=true,
-        ["advapi32.dll"]=true, ["user32.dll"]=true, ["shell32.dll"]=true,
-        ["ole32.dll"]=true, ["ws2_32.dll"]=true, ["ucrtbase.dll"]=true }
     for _ = 1, 2048 do
         if position + 19 > last then return nil, "unterminated PE import directory" end
         local descriptor = data:sub(position, position + 19)
@@ -1507,9 +1526,9 @@ local function verifyStaticWindowsImage(executable)
         if not finish then return nil, "invalid imported DLL name" end
         finish = name_offset + finish - 1
         local name = data:sub(name_offset, finish - 1):lower()
-        if not system[name] and not name:match("^api%-ms%-win%-%w[%w%-]*%.dll$")
+        if not SYSTEM_DLLS[name] and not extra_dlls[name] and not name:match("^api%-ms%-win%-%w[%w%-]*%.dll$")
             and not name:match("^ext%-ms%-win%-%w[%w%-]*%.dll$") then
-            return nil, "probe imports a non-system DLL: " .. name
+            return nil, label .. " imports a non-system DLL: " .. name
         end
         position = position + 20
     end
@@ -1901,7 +1920,9 @@ local function verifyCandidate(config, candidate)
         })
     end
     if config.profile.require_static and config.host.os == "windows" then
-        local static_image, image_error = verifyStaticWindowsImage(executable_path)
+        local static_image, image_error = verifyStaticWindowsImage(executable_path, {
+            system_dlls = config.system_dlls,
+        })
         if not static_image then
             cleanupProbeDirectory(directory)
             return nil, makeError("ToolchainError", "Lua .lib is not a verified static runtime", {
@@ -2009,6 +2030,7 @@ function M.resolve(opts)
         native_extensions = profile.native_extensions,
     }
     profile.require_static = opts.require_static == true
+    config.system_dlls = opts.system_dlls or {}
 
     local candidates = {}
     local active_prefix, active_interpreter = activeLuaPrefix(opts)

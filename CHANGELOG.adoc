@@ -28,6 +28,12 @@ truth for the exact contents of a published version.
   helper build no longer leaves its directory behind.
 * A compiler that builds code for another architecture than the target is
   reported before the toolchain probe runs.
+* Windows direct-startup programs may import the common DLLs that ship with
+  Windows, such as `gdi32.dll`, `comctl32.dll` and `winhttp.dll`. The new
+  `--system-dll` option (API `system_dlls`) accepts others. The finished
+  program is checked as well as the toolchain probe.
+* Directory bundles accept a Lua prefix that holds only a static Lua library
+  when the program has no C modules.
 * The static Lua archive check reads only the archive header and its first
   object member, so archives larger than 64 MiB work. Import libraries and
   archives built for another architecture are rejected with a clear message.

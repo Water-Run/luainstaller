@@ -82,6 +82,13 @@ WARNING: 用当前的 Visual Studio 或 UCRT 构建可以顺利编译，但在 X
 
 要在 XP *上*构建，请从编译器自带的命令提示符启动；如果编译器没有被检测到，就设置 `LUAI_CC`；通常还需要传入 `--lua-prefix`。
 
+`luainstaller` 会构建一个小的辅助 DLL，并加载到运行它的 `lua.exe` 中。这个
+`lua.exe` 必须使用 Lua DLL 或导出 Lua C API，并且与编译器是同一架构。程序的
+编译器面向其他架构时，用 `LUAI_HOST_CC` 为辅助 DLL 另外指定编译器。
+
+直接启动的程序只能导入随 Windows 安装的 DLL。允许列表涵盖常用的系统 DLL，
+`--system-dll` 可以追加。它不检查某个 DLL 最早随哪个 Windows 版本提供。
+
 其他注意事项：
 
 * ARM 和 ARM64 面向 Windows 8 及更高版本，因为在那之前还不存在 Windows on ARM。

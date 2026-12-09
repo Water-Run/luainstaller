@@ -210,6 +210,16 @@ check("compiler and target options are validated", function()
     assert(mismatch.error.target_arch == other_arch, tostring(mismatch.error.target_arch))
     local matching = api.analyze({ entry = hello_entry, target_arch = host_arch })
     assert(matching.ok, matching.error and matching.error.message)
+    harness.assert_error(api.analyze({ entry = hello_entry, system_dlls = { "gdiplus" } }),
+        "InvalidOptionsError", "system_dlls")
+    harness.assert_error(api.analyze({ entry = hello_entry, system_dlls = { "../x.dll" } }),
+        "InvalidOptionsError", "system_dlls")
+    local windows_only = api.analyze({ entry = hello_entry, system_dlls = { "gdiplus.dll" } })
+    if package.config:sub(1, 1) == "\\" then
+        assert(windows_only.ok, windows_only.error and windows_only.error.message)
+    else
+        harness.assert_error(windows_only, "InvalidOptionsError", "system_dlls")
+    end
 end)
 
 check("compiler and target options reach the toolchain", function()
@@ -238,6 +248,7 @@ check("compiler and target options reach the toolchain", function()
                 cc_family = "gcc",
                 target_arch = host_arch,
                 lua = interpreter,
+                system_dlls = package.config:sub(1, 1) == "\\" and { "GdiPlus.dll" } or nil,
             })
             assert(not result.ok, "the stubbed toolchain must stop the build")
             local opts = seen[#seen]
@@ -246,6 +257,9 @@ check("compiler and target options reach the toolchain", function()
             assert(opts.cc_family == "gcc", request.mode .. ": cc_family=" .. tostring(opts.cc_family))
             assert(opts.target_arch == host_arch, request.mode .. ": target_arch=" .. tostring(opts.target_arch))
             assert(opts.lua == interpreter, request.mode .. ": lua=" .. tostring(opts.lua))
+            if package.config:sub(1, 1) == "\\" then
+                assert(opts.system_dlls and opts.system_dlls[1] == "gdiplus.dll", request.mode .. ": system_dlls")
+            end
         end
     end)
     toolchain.resolve = original_resolve

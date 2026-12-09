@@ -202,6 +202,7 @@ Options:
   --target-arch <arch>  assert the detected native architecture
   --cc <path>           C compiler (default: LUAI_CC, CC, then discovery)
   --cc-family <family>  msvc, gcc, clang, or cc flag style
+  --system-dll <name>   accept another Windows system DLL; repeatable
   --lua <path>          Lua interpreter for runtime discovery
   --lua-prefix <path>   matching native Lua headers/runtime prefix
   -d, --discovery-mode <mode>
@@ -249,6 +250,7 @@ Build options:
   --target-arch <arch>         Assert the detected native architecture.
   --cc <path>                  C compiler (default: LUAI_CC, CC, then discovery).
   --cc-family <family>         Compiler flag style: msvc, gcc, clang, or cc.
+  --system-dll <name>          Accept another Windows system DLL; repeatable.
   --lua <path>                 Lua interpreter for runtime discovery.
   --lua-prefix <path>          Matching native Lua headers/runtime prefix.
   -d, --discovery-mode <mode>
@@ -290,7 +292,7 @@ local KNOWN_VALUE_OPTIONS = {
     ["--file-mode"] = true, ["--out"] = true, ["--include"] = true,
     ["--exclude"] = true, ["--ffi-library"] = true, ["--target-os"] = true,
     ["--target-arch"] = true, ["--cc"] = true, ["--cc-family"] = true,
-    ["--lua"] = true, ["--lua-prefix"] = true, ["--discovery-mode"] = true,
+    ["--system-dll"] = true, ["--lua"] = true, ["--lua-prefix"] = true, ["--discovery-mode"] = true,
     ["--max-deps"] = true, ["--runtime-timeout"] = true,
     ["--max-source-bytes"] = true, ["--max-bundle-bytes"] = true,
     ["--max-trace-bytes"] = true, ["--level"] = true, ["--limit"] = true,
@@ -340,7 +342,7 @@ local KNOWN_OPTION_TOKENS = {
     ["--out"] = true, ["--include"] = true, ["--exclude"] = true,
     ["--ffi-library"] = true,
     ["--target-os"] = true, ["--target-arch"] = true, ["--cc"] = true,
-    ["--cc-family"] = true, ["--lua"] = true, ["--lua-prefix"] = true,
+    ["--cc-family"] = true, ["--system-dll"] = true, ["--lua"] = true, ["--lua-prefix"] = true,
     ["--discovery-mode"] = true, ["--no-depscan"] = true, ["--max-deps"] = true,
     ["--verbose"] = true, ["--"] = true,
     ["--runtime-timeout"] = true, ["--max-source-bytes"] = true,
@@ -546,6 +548,7 @@ local function newOptions()
         include = {},
         ffi_libraries = {},
         exclude = {},
+        system_dlls = {},
         run_args = {},
         depscan = true,
         mode = "onedir",
@@ -604,6 +607,12 @@ local function parseActionOptions(parser, action)
                 return nil, err
             end
             opts.include[#opts.include + 1] = value
+        elseif item == "--system-dll" then
+            local value, err = parser:consumeValue(item)
+            if not value then
+                return nil, err
+            end
+            opts.system_dlls[#opts.system_dlls + 1] = value
         elseif item == "--ffi-library" then
             local value, err = parser:consumeValue(item)
             if not value then return nil, err end

@@ -2121,8 +2121,33 @@ local function bundleOnedir(opts, lifecycle)
         lua = opts.lua,
         cc = opts.cc,
         cc_family = opts.cc_family,
+        system_dlls = opts.system_dlls,
         require_static = opts.require_static,
     }) end
+    -- Without native C modules nothing needs the Lua API from a DLL, so a
+    -- prefix that only holds a static Lua archive can still build the
+    -- directory launcher (Windows otherwise insists on a Lua DLL).
+    if not native_toolchain and not opts.native_toolchain and not opts.require_static
+        and #((opts.dependencies or {}).libraries or {}) == 0 then
+        local static_toolchain, static_err = toolchain.resolve({
+            target_os = profile.target_os,
+            target_arch = profile.target_arch,
+            lua_prefix = profile.lua_prefix,
+            lua_version = lua_version,
+            lua = opts.lua,
+            cc = opts.cc,
+            cc_family = opts.cc_family,
+            system_dlls = opts.system_dlls,
+            require_static = true,
+        })
+        if static_toolchain then
+            native_toolchain, toolchain_err = static_toolchain, nil
+        elseif toolchain_err and toolchain_err.error and static_err and static_err.error then
+            local failures = toolchain_err.error.failures or {}
+            failures[#failures + 1] = static_err.error
+            toolchain_err.error.failures = failures
+        end
+    end
     if not native_toolchain then return toolchain_err end
 
     local exe_name = executableName(final_out_dir, entry, profile)

@@ -172,6 +172,21 @@ explicitly.
 Assert the detected native host OS. A different OS is rejected; this option
 does not enable cross-building.
 .TP
+.BI \-\-target-arch " arch"
+Assert the detected native architecture, such as x86 or x86_64. A different
+architecture is rejected; this option does not enable cross-building.
+.TP
+.BI \-\-cc " path"
+Use this C compiler instead of LUAI_CC, CC, or automatic discovery.
+.TP
+.BI \-\-cc-family " family"
+Use msvc, gcc, clang, or cc compiler flags when the compiler name does not
+identify them.
+.TP
+.BI \-\-system-dll " name"
+On Windows, accept another DLL that ships with Windows in a direct-startup
+program. Repeatable.
+.TP
 .BI \-\-lua-prefix " path"
 Select matching native Lua libraries and runtime files. Lua headers are not required.
 .TP
@@ -294,6 +309,16 @@ Default matching native Lua library/runtime prefix.
 .TP
 .B LUAI_TARGET_OS
 Optional assertion for the detected native host OS.
+.TP
+.B LUAI_TARGET_ARCH
+Optional assertion for the detected native architecture.
+.TP
+.B LUAI_CC, CC
+Default C compiler.
+.TP
+.B LUAI_HOST_CC
+Compiler for luainstaller's own native helper. On Windows the helper is loaded
+into the running interpreter and must match its architecture.
 .TP
 .B LUA_PATH, LUA_CPATH
 Search paths used during dependency discovery. Clear them when verifying that a

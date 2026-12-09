@@ -149,8 +149,15 @@ match your Mac's architecture.
 
 Windows::
 Build from a Visual Studio developer prompt (or a MinGW shell) so the
-compiler is on `PATH`. The prefix needs `lua5x.dll` and its import library.
+compiler is on `PATH`. The prefix needs `lua5x.dll` and its import library,
+or only a static Lua library when the program has no C modules.
 MSVC can also generate the import library from the DLL's exports.
++
+The `lua.exe` that runs `luainstaller`, the compiler and the Lua library must
+have the same architecture. A 64-bit `lua.exe` with a 32-bit compiler stops
+with a message saying so. To keep a 32-bit compiler for the program, set
+`LUAI_HOST_CC` to a 64-bit compiler; `luainstaller` uses it only for its own
+helper. The `lua.exe` must use a Lua DLL or export the Lua C API.
 
 Windows XP::
 Use a compiler and C runtime that support XP. A modern Visual Studio
@@ -171,6 +178,12 @@ Install `clang` and Lua inside Termux. Leave
 `no-extract` needs a matching static Lua library and pure Lua modules.
 On Windows, a DLL import `.lib` isn't a static Lua library. Install the
 static library under your Lua prefix, or use `--file-mode extract`.
+`--verbose` shows why each library was rejected.
+
+A direct-startup Windows program may import only DLLs that ship with Windows.
+Common ones such as `gdi32.dll` and `comctl32.dll` are accepted. For another
+system DLL, add `--system-dll NAME`. Check yourself that it exists on the
+oldest Windows you support.
 `auto` makes this choice before compiling the application; application
 compile errors still stop the build.
 
@@ -273,14 +286,29 @@ when running external relinking tools.
 |DuplicateModuleError        |Two files would end up under the same name
 |InvalidOptionsError         |A bad option or value
 |InvalidOutputError          |The output folder can't be safely replaced
-|UnsupportedPlatformError    |`--target-os` doesn't match this machine
+|UnsupportedPlatformError    |`--target-os` or `--target-arch` doesn't match this machine
 |UnsupportedLuaVersionError  |Unsupported runtime; use official Lua 5.1–5.5 or LuaJIT 2.1 with FFI
 |ToolchainError              |Compiler or Lua library missing or mismatched
 |CompilationFailedError      |The compiler ran and reported errors
 |LuaRuntimeNotFoundError     |The Lua shared library couldn't be located
 |DiscoveryError              |Runtime discovery didn't finish
 |FilesystemError             |A file couldn't be read, written or renamed
+|StaticLuaUnavailableError   |`--file-mode no-extract` found no matching static Lua library
+|UnsupportedOnefileModeError |`no-extract` was requested for C modules or FFI libraries
+|ResourceLimitExceededError  |An input or output exceeded a byte or time limit
+|RuntimeTimeoutError         |Runtime discovery ran past `--runtime-timeout`
+|CircularDependencyError     |Modules require each other in a way that can't be ordered
+|LauncherGenerationError     |The C launcher couldn't be generated
+|InvalidManifestError        |A bundle manifest is malformed
+|BuildFailedError            |The build stopped for a reason listed in its cause
+|InterruptedError           |The build was interrupted
+|MoonScriptCompilerNotFoundError |A `.moon` entry needs `moonc`, which wasn't found
+|MoonScriptCompilationError  |`moonc` reported an error
+|MoonScriptCollisionError    |A `.moon` file and a `.lua` file map to the same module
 |===
+
+Text output adds the underlying cause on a `cause:` line. `--verbose` prints
+the full chain, including each rejected library and the detail fields.
 
 [#troubleshooting-logs]
 == Reporting a problem

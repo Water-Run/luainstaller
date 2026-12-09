@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-13
 Updated:
-    2026-10-13
+    2026-12-09
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -105,6 +105,22 @@ local called, failure = pcall(function()
         contents = imported_image(is_64, "kernel32.dll", 2048)
         check_image(contents(), false, "the import descriptor budget was ignored")
     end
+    -- Ordinary GUI and network programs import more system DLLs.
+    for _, dll in ipairs({"GDI32.dll", "comctl32.dll", "comdlg32.dll", "winspool.drv", "dwmapi.dll"}) do
+        local contents = imported_image(false, dll)
+        check_image(contents(), true, "a Windows system DLL was rejected: " .. dll)
+    end
+    assert(toolchain.isSystemDll("UxTheme.dll") and not toolchain.isSystemDll("gdiplus.dll"))
+    local gdiplus = imported_image(false, "gdiplus.dll")
+    assert(fs.writeFile(filename, gdiplus()))
+    local refused, refusal = toolchain.verifyStaticWindowsImage(filename)
+    assert(not refused and refusal == "probe imports a non-system DLL: gdiplus.dll", refusal)
+    assert(toolchain.verifyStaticWindowsImage(filename, { system_dlls = { "GdiPlus.dll" } }),
+        "an explicitly accepted system DLL was rejected")
+    local _, labelled = toolchain.verifyStaticWindowsImage(filename, { label = "executable" })
+    assert(labelled == "executable imports a non-system DLL: gdiplus.dll", labelled)
+    local _, bounded = toolchain.verifyStaticWindowsImage(filename, { max_bytes = 1024 })
+    assert(bounded, "the read bound was ignored")
     for _, content in ipairs({"", "MZ", "PE\0\0", image(224, 16):sub(1, 80)}) do
         check_image(content, false, "truncated PE headers were accepted")
     end

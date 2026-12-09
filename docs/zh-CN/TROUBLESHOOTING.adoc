@@ -139,8 +139,14 @@ Mac 架构匹配。
 
 Windows::
 在 Visual Studio 开发者命令提示符（或 MinGW shell）里构建，让
-编译器位于 `PATH` 上。前缀目录需要 `lua5x.dll` 和对应的导入库。
+编译器位于 `PATH` 上。前缀目录需要 `lua5x.dll` 和对应的导入库；
+程序没有 C 模块时，只有静态 Lua 库也可以。
 MSVC 也可以根据 DLL 的导出符号生成导入库。
++
+运行 `luainstaller` 的 `lua.exe`、编译器和 Lua 库必须是同一架构。
+64 位 `lua.exe` 配 32 位编译器时，会直接报出这个原因。若想继续用 32 位编译器
+构建程序，把 `LUAI_HOST_CC` 设为一个 64 位编译器，`luainstaller` 只用它构建
+自己的辅助程序。这个 `lua.exe` 必须使用 Lua DLL，或导出 Lua C API。
 
 Windows XP::
 使用支持 XP 的编译器和 C 运行时。新版 Visual Studio 构建出的程序
@@ -159,7 +165,11 @@ Android（Termux）::
 
 `no-extract` 需要匹配的静态 Lua 库和纯 Lua 模块。
 Windows 的 DLL 导入 `.lib` 不是静态 Lua 库。请在 Lua 前缀下安装静态库，
-或使用 `--file-mode extract`。`auto` 在编译应用之前选择模式；
+或使用 `--file-mode extract`。`--verbose` 会列出每个库被拒绝的原因。
+
+直接启动的 Windows 程序只能导入随 Windows 安装的 DLL。`gdi32.dll`、
+`comctl32.dll` 等常用系统 DLL 都被接受。其他系统 DLL 用 `--system-dll NAME`
+添加，并请自行确认它在你支持的最旧 Windows 上存在。`auto` 在编译应用之前选择模式；
 应用编译错误仍会终止构建。
 
 [#troubleshooting-moonscript]
@@ -252,14 +262,29 @@ rm -rf "${TMPDIR:-/tmp}/luainstaller-onefile-$(id -u)"
 |DuplicateModuleError        |两个文件会落到同一个名称下
 |InvalidOptionsError         |选项或值不合法
 |InvalidOutputError          |输出目录无法被安全替换
-|UnsupportedPlatformError    |`--target-os` 与本机不匹配
+|UnsupportedPlatformError    |`--target-os` 或 `--target-arch` 与本机不匹配
 |UnsupportedLuaVersionError  |运行时不受支持；使用官方 Lua 5.1–5.5 或启用了 FFI 的 LuaJIT 2.1
 |ToolchainError              |编译器或 Lua 库缺失或不匹配
 |CompilationFailedError      |编译器已运行并报告了错误
 |LuaRuntimeNotFoundError     |找不到 Lua 共享库
 |DiscoveryError              |运行时发现没有完成
 |FilesystemError             |文件无法读取、写入或重命名
+|StaticLuaUnavailableError   |`--file-mode no-extract` 没有找到匹配的静态 Lua 库
+|UnsupportedOnefileModeError |对 C 模块或 FFI 库请求了 `no-extract`
+|ResourceLimitExceededError  |输入或输出超过字节数或时间上限
+|RuntimeTimeoutError         |运行时发现超过 `--runtime-timeout`
+|CircularDependencyError     |模块之间的相互引用无法排出顺序
+|LauncherGenerationError     |无法生成 C 启动器
+|InvalidManifestError        |打包清单格式错误
+|BuildFailedError            |构建因 cause 中所列原因停止
+|InterruptedError            |构建被中断
+|MoonScriptCompilerNotFoundError |`.moon` 入口需要 `moonc`，但没有找到
+|MoonScriptCompilationError  |`moonc` 报告了错误
+|MoonScriptCollisionError    |`.moon` 与 `.lua` 文件对应到同一个模块
 |===
+
+文本输出会在 `cause:` 一行给出根本原因。`--verbose` 输出完整的原因链，
+包括每个被拒绝的库和各项详细字段。
 
 [#troubleshooting-logs]
 == 报告问题

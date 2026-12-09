@@ -1752,7 +1752,7 @@ local function selectFileMode(opts, profile)
     end
     local static, static_error = toolchain.resolve({target_os=profile.target_os,
         target_arch=profile.target_arch, lua_prefix=opts.lua_prefix,
-        lua=opts.lua, cc=opts.cc, cc_family=opts.cc_family,
+        lua=opts.lua, cc=opts.cc, cc_family=opts.cc_family, system_dlls=opts.system_dlls,
         lua_version=opts.manifest and opts.manifest.lua,
         require_static=true})
     if static then return "no-extract", nil, static, "pure-lua-static" end
@@ -1820,6 +1820,7 @@ local function bundleOnefile(opts, lifecycle)
         lua = opts.lua,
         cc = opts.cc,
         cc_family = opts.cc_family,
+        system_dlls = opts.system_dlls,
         dependencies = opts.dependencies,
         trace = opts.trace,
         manifest = opts.manifest,
@@ -1917,6 +1918,21 @@ local function bundleOnefile(opts, lifecycle)
             if not compiled then err = makeError("CompilationFailedError", "Cannot compile the non-extracting program", {
                 output=compiler_output, command=command,
             }) end
+            -- The probe proved the Lua link; the final program must import only
+            -- Windows system DLLs as well, since nothing is extracted beside it.
+            if not err and profile.target_os == "windows" then
+                local image_ok, image_error = toolchain.verifyStaticWindowsImage(staged_exe, {
+                    system_dlls = static_toolchain.system_dlls,
+                    max_bytes = 1073741824,
+                    label = "executable",
+                })
+                if not image_ok then
+                    err = makeError("ToolchainError",
+                        "The single-file program would need a DLL that is not part of Windows", {
+                            path=out_path, cause=image_error,
+                        })
+                end
+            end
         else
             err = compileExtractor(c_path, staged_exe, profile)
         end

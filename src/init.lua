@@ -282,6 +282,7 @@ local ALLOWED_OPTIONS = {
     moon_detect = true,
     out = true,
     run_args = true,
+    system_dlls = true,
     target_arch = true,
     target_os = true,
     verbose = true,
@@ -319,6 +320,22 @@ local function normalizeOptions(opts)
     local run_args, run_args_err = normalizeSequenceOption(opts, "run_args")
     if not run_args then
         return nil, run_args_err
+    end
+    local system_dlls, system_dlls_err = normalizeSequenceOption(opts, "system_dlls")
+    if not system_dlls then
+        return nil, system_dlls_err
+    end
+    for index, name in ipairs(system_dlls) do
+        if not name:match("^[%w_][%w_.%-]*%.[dD][lL][lL]$") and not name:match("^[%w_][%w_.%-]*%.[dD][rR][vV]$") then
+            return nil, invalidOption("system_dlls", "system_dlls entries must be DLL file names such as gdiplus.dll")
+        end
+        system_dlls[index] = name:lower()
+    end
+    if #system_dlls > 0 then
+        local target = targetOs(opts) or platform.detectHost().os
+        if target ~= "windows" then
+            return nil, invalidOption("system_dlls", "system_dlls applies to Windows targets only")
+        end
     end
     for _, item_value in ipairs(include) do
         local include_path_err = validateNotDriveRelative(item_value, "include")
@@ -388,6 +405,7 @@ local function normalizeOptions(opts)
         normalized.target_arch = nil
     end
     normalized.include = include
+    normalized.system_dlls = system_dlls
     normalized.ffi_libraries = {}
     if opts.ffi_libraries ~= nil and type(opts.ffi_libraries) ~= "table" then
         return nil, invalidOption("ffi_libraries", "ffi_libraries must map library names to file paths")
@@ -662,6 +680,7 @@ function M.bundle(opts)
         lua = normalized.lua,
         cc = normalized.cc,
         cc_family = normalized.cc_family,
+        system_dlls = normalized.system_dlls,
         dependencies = context.dependencies,
         trace = context.trace,
         manifest = built_manifest.manifest,

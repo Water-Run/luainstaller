@@ -205,6 +205,13 @@ kind, version and build used to run `luainstaller`
 detection picks the wrong ones
 `--target-os OS`:: fail unless the build machine is this OS; there's no
 cross-compiling
+`--target-arch ARCH`:: fail unless the build targets this architecture, such as
+`x86` or `x86_64`; like `--target-os`, it only checks
+`--cc PATH`:: the C compiler; otherwise `LUAI_CC`, `CC`, then whatever is found
+`--cc-family FAMILY`:: `msvc`, `gcc`, `clang` or `cc`, when the compiler's name
+doesn't show which flags it takes
+`--system-dll NAME`:: on Windows, accept another DLL that ships with Windows in
+a direct-startup program; repeatable
 
 .Other
 [horizontal]
@@ -213,10 +220,10 @@ cross-compiling
 
 .luainstaller display
 [horizontal]
-`--color MODE`:: `auto`, `always`, or `never`. `--no-color` is `never`. `luai` stays plain text.
+`--color MODE`:: `auto`, `always`, or `never`. `--no-color` is `never`. `luai` accepts these and stays plain text.
 `--progress MODE`:: `auto`, `plain`, or `off`. Progress is written to stderr. `--no-progress` is `off`.
 `--format text`:: human text, the default
-`--format json`:: one JSON object on stdout. Color and progress stay off. The exit code is still non-zero on failure.
+`--format json`:: one JSON object on stdout. Color and progress stay off. The exit code is still non-zero on failure. Only `luainstaller` writes JSON.
 
 Automatic color and progress follow each output stream. Redirected output stays
 plain. Build and analysis output uses native Unicode on Windows consoles; consoles without virtual

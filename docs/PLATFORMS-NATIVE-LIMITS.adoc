@@ -94,6 +94,16 @@ and still won't start on XP.
 To build *on* XP, start from the compiler's own command prompt, set
 `LUAI_CC` if the compiler isn't detected, and usually pass `--lua-prefix`.
 
+`luainstaller` builds a small helper DLL and loads it into the `lua.exe` that
+runs it. That `lua.exe` must use a Lua DLL or export the Lua C API, and must
+have the same architecture as the compiler. `LUAI_HOST_CC` names a separate
+compiler for the helper when the program's compiler targets another
+architecture.
+
+Direct-startup programs may import only DLLs that ship with Windows. The
+accepted list covers the common system DLLs; `--system-dll` adds others. It
+doesn't check which Windows version first shipped a DLL.
+
 Other notes:
 
 * ARM and ARM64 target Windows 8 and later, since Windows on ARM didn't
