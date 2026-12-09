@@ -3,7 +3,7 @@
 :toclevels: 3
 :sectanchors:
 
-状态：排队，规格已定稿，尚未实现。依赖 xref:PLAN-1.8.4.adoc[1.8.4] 的诊断、选项传递与
+状态：排队，规格已定稿，尚未实现。依赖已发布的 1.8.4（见 xref:AUDIT-1.8.4.adoc[1.8.4 审计]）的诊断、选项传递与
 校验修复；总路线见 xref:PLAN.adoc[开发计划]。
 
 行号均指 `v1.8.3`（`d30c38a017c586820d913be1e7e73eeae0a6a955`），1.8.4 合入后实现前需复核。
@@ -50,7 +50,8 @@ https://github.com/Water-Run/yaca[yaca] 1.0.0 是单文件 Windows 图形程序�
 |`--windows-utf8-args` / `--no-windows-utf8-args` |`windows_utf8_args`（布尔） |仅 Windows |默认：`gui` 时开，`console` 时关
 |===
 
-需要同步的位置见 xref:PLAN-1.8.4.adoc[1.8.4 计划]“每加一个选项要改的位置”。
+需要同步的位置：`src/cli.lua` 的两份帮助、`KNOWN_VALUE_OPTIONS`、`KNOWN_OPTION_TOKENS`、`newOptions`、
+`parseActionOptions`；`src/init.lua` 的 `ALLOWED_OPTIONS`、校验与 `bundle_opts`；USAGE 与手册；帮助断言。
 本版选项较多，实现时建一个选项描述表（名称、API 键、类型、平台、帮助文本），
 由它生成两份帮助、`KNOWN_*` 两张表和 `ALLOWED_OPTIONS`，并加契约测试比对 USAGE 与手册。
 

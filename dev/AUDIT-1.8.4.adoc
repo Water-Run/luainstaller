@@ -1,0 +1,83 @@
+= luainstaller 1.8.4 审计记录
+:toc:
+:sectanchors:
+
+== 最终状态
+
+2026-12-09：1.8.4 已完成实现、审查修复、原生门禁和 GitHub 发布。发布标签 `v1.8.4` 指向
+`3483d34330708a7f35b1dc07e6f5bd9dd12efd0f`。LuaRocks 上传尚未进行：发布机没有 `luarocks`，
+也没有维护者 API key，需要在维护者机器上按 xref:../docs/TESTING.adoc#testing-luarocks[发布]
+步骤补做。下一版本为 xref:PLAN-1.8.5.adoc[1.8.5]。
+
+== 来源与范围
+
+问题来自 yaca 1.0.0（单文件 Windows 图形程序，32 位，兼容 XP SP3）的实际打包。
+原定 1.9.0 的运行效率优化顺延，阻碍拆为 1.8.4（诊断与工具链修复）和 1.8.5（原生 Windows
+应用）。1.8.4 计划已完成并移出 `dev/`，原文见
+https://github.com/Water-Run/luainstaller/blob/v1.8.4/dev/PLAN-1.8.4.adoc[v1.8.4 中的计划]。
+
+[cols="1,4",options="header"]
+|===
+|编号 |结果
+|B8 |文本错误显示根本原因，`--verbose` 显示完整原因树；控制台上 ANSI 系统消息转为 UTF-8
+|B11 |`luai` 接受并忽略展示类选项
+|B13、B7 |静态库只读成员头；拒绝导入库与架构不符的归档；探测程序运行失败时说明架构原因
+|B14、B10 |`--cc`、`--cc-family`、`--target-arch` 贯通；按横幅识别编译器族
+|B6、B16 |Windows 辅助程序失败带步骤、路径、编译器；架构不符与不导出 Lua API 的专门提示；`LUAI_HOST_CC`
+|B5 |系统 DLL 白名单扩展，`--system-dll`，免解包产物也校验导入
+|B12 |显式前缀只有静态库且无 C 模块时，目录模式可用
+|B9a |移至 1.8.5：内层启动器仍读 ANSI 参数时，该修改对程序不可见，也无法测试
+|===
+
+== 审查与修复
+
+实现完成后由独立审查重新阅读全部改动（只提供代码与计划，不提供实现者结论）。
+已核实并修复的问题：
+
+* 高：Windows 控制台路径对非 UTF-8 文本调用 `console_write` 会抛 `OutputError`，吞掉真正的错误。
+  改为先按 ANSI 代码页转换（主机桥现有的 `acp` 操作），转换不了再转义。
+* 高：MSVC 导入库首个成员是普通 COFF 成员，原实现只看首个成员，真实导入库无法识别。
+  改为扫描全部成员：短导入记录、以 DLL 命名的成员（含长名表）、含 `.idata$` 节的 COFF 成员。
+  已用 Windows SDK 的 `Version.Lib`（x64、x86、arm64）与 MinGW 的 `libgdi32.a`、`libkernel32.a`
+  （32/64 位）核对为导入库，yaca 的 `liblua.a` 与 `libmingwex.a` 核对为静态库。
+* 中：目录模式的静态回退对任意失败都会触发。收窄为显式前缀找不到库的情形，单文件构建不再重试。
+* 中：现代 CLI 的控制台探测先于 `--cc` 生效就构建辅助程序。改为探测前先配置编译器。
+* 低：横幅识别的编译器族不影响候选顺序；`--cc-family` 不作用于自动发现的编译器；
+  `readRange` 偏移格式化；x32 目标误判；辅助程序的无用状态。均已修复。
+
+CI 另外暴露一个原有缺陷：全局 `arg` 被替换时（如测试的 `invoke_cli`、嵌入宿主），
+Linux 上 32 位解释器被识别为 x86_64。改为优先读取 `/proc/self/exe`；探测程序的架构检查
+也改为只在探测运行失败后进行，不再阻止原本可运行的组合。
+
+== 验证
+
+本机（Windows 11，Lua 5.5 x64）：`arch_checks`、`cli_surface`、`cli_boundaries`、`cli_split_smoke`、
+`static_windows_image`、`version_contract`、`release_docs_contract`、`lua_abi` 通过；全部 Lua 源文件语法检查通过。
+以真实工具链复现并确认：64 位解释器配 32 位 GCC 的架构提示；不导出 Lua API 的静态解释器提示；
+32 位静态库配 64 位目标的原因链；纯静态前缀的目录构建；辅助程序构建失败后临时目录被清理。
+
+合格提交 `3483d34` 的 GitHub Actions：`ci` 13 个作业全部通过（官方 Lua 5.1.5–5.5.1 的 POSIX 与
+Windows MSVC 矩阵、local suites、Linux x86 原生、Fedora runtime-only）；`luajit` 5 个作业全部通过。
+此前 `aa8adfd` 上 Windows Lua 5.4.9 的 `progress_lifecycle` 帧数断言失败一次，同一套件在其余
+Windows 作业及合格提交上均通过，判断为时序波动。
+
+== 发布
+
+GitHub Release `luainstaller 1.8.4` 附件：`luainstaller-1.8.4.tar.gz`、`luainstaller-1.8.4.zip`、
+`luainstaller-1.8.4-1.rockspec`、`luainstaller-1.8.4-1.src.rock`、`SHA256SUMS`。附件由 `git archive`
+与标签内 rockspec 生成，生成方法先在 `v1.8.3` 上复算，与已发布的 1.8.3 附件内容一致
+（rockspec 逐字节一致）。
+
+下载到空目录后 `sha256sum -c SHA256SUMS` 全部通过，五个文件与上传前逐字节一致。
+由下载的源码包执行 `tools/install.lua` 独立安装，`luai -v` 输出 `luai 1.8.4`，
+`luainstaller version` 输出 `luainstaller 1.8.4`，分析示例程序成功。
+
+[source,text]
+----
+9a165b391c81d8b48466b361e1701a7878fb20487f44ad8c40392fc92f23df38  luainstaller-1.8.4.tar.gz
+a6a749f2b6036ad0c4bb66a3039592e2fc5f8efeeb83f66536cc91bdd7624a3b  luainstaller-1.8.4.zip
+4b8bfe31d0053062f6ed4280e0f9ee61737d4dc783f1a2419ca39d2ee9fd3d86  luainstaller-1.8.4-1.rockspec
+2b6223c30f32d73a0f19f37a8a0db0c7002d757ca42a00fc8219e342dc762e26  luainstaller-1.8.4-1.src.rock
+----
+
+待补：LuaRocks 上传、`luarocks.org` 字节核对、空树与覆盖安装验收。

@@ -6,10 +6,10 @@ their history remains in Git. User guides are in xref:../README.adoc#documentati
 
 == Current work
 
-Version 1.8.3 is published and verified. Its qualified tag is the baseline for
-two patch releases that remove the obstacles to packaging native Windows GUI
-applications: 1.8.4 (diagnostics and toolchain fixes, in progress) and 1.8.5
-(native Windows application builds). Runtime optimization follows in 1.9.0. The completed 1.8.3
+Version 1.8.4 (diagnostics and toolchain fixes) is published on GitHub; the
+LuaRocks upload is pending. Next is 1.8.5 (native Windows application builds),
+then runtime optimization in 1.9.0. The completed 1.8.4 plan has been removed;
+its findings, fixes and release evidence are in the audit. The completed 1.8.3
 plan has been removed; its findings, fixes and release evidence remain in the audit.
 
 [cols="1,3",options="header"]
@@ -17,7 +17,7 @@ plan has been removed; its findings, fixes and release evidence remain in the au
 |Document |Purpose
 |xref:PLAN.adoc[Roadmap] |Release order and shared delivery gates
 |xref:AUDIT-1.8.3.adoc[1.8.3 audit record] |Findings, fixes, verification limits and release evidence
-|xref:PLAN-1.8.4.adoc[1.8.4 plan — in progress] |Diagnostics and toolchain fixes: error causes, option passthrough, architecture checks, system DLLs
+|xref:AUDIT-1.8.4.adoc[1.8.4 audit record] |Review findings, fixes, verification and release evidence
 |xref:PLAN-1.8.5.adoc[1.8.5 plan — queued] |Native Windows applications: static modules, GUI subsystem, resources, UTF-8 arguments, manifest v3
 |xref:PLAN-1.9.0.adoc[1.9.0 draft — queued] |o1/o2/o3 runtime optimization research
 |===
