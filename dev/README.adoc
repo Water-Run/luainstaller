@@ -6,8 +6,8 @@ their history remains in Git. User guides are in xref:../README.adoc#documentati
 
 == Current work
 
-Version 1.8.4 (diagnostics and toolchain fixes) is published on GitHub; the
-LuaRocks upload is pending. Next is 1.8.5 (native Windows application builds),
+Version 1.8.4 (diagnostics and toolchain fixes) is published on GitHub and
+LuaRocks. Next is 1.8.5 (native Windows application builds),
 then runtime optimization in 1.9.0. The completed 1.8.4 plan has been removed;
 its findings, fixes and release evidence are in the audit. The completed 1.8.3
 plan has been removed; its findings, fixes and release evidence remain in the audit.
