@@ -49,6 +49,7 @@ LUA=${LUA:-lua}
 "$LUA" test/process_bounds.lua
 "$LUA" test/process_working_directory.lua
 "$LUA" test/static_windows_image.lua
+"$LUA" test/arch_checks.lua
 "$LUA" test/moonscript.lua
 "$LUA" test/moon_boundaries.lua
 "$LUA" test/moon_case_aliases.lua
@@ -170,6 +171,9 @@ with existing ownership records
 
 |`test/static_windows_image.lua`
 |Bounded PE parsing and refusal of external DLL imports for direct startup
+
+|`test/arch_checks.lua`
+|Architecture of static archives, import libraries and executables from small byte ranges
 
 |`test/moonscript.lua`, `test/moon_failure_cleanup.lua`
 |Real local compiler, mixed modules, opt-out, source identity and exception cleanup

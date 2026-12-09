@@ -49,6 +49,7 @@ build = {
             ["luainstaller.logger"]   = "src/logger.lua",
             ["luainstaller.lua_abi"]  = "src/lua_abi.lua",
             ["luainstaller.native_profile"] = "src/native_profile.lua",
+            ["luainstaller.binary_info"] = "src/binary_info.lua",
             ["luainstaller.analyzer"] = "src/analyzer.lua",
             ["luainstaller.compat"]   = "src/compat.lua",
             ["luainstaller.manifest"] = "src/manifest.lua",

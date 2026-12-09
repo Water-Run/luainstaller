@@ -23,6 +23,7 @@ entry_arguments
 process_bounds
 process_working_directory
 onefile_modes
+arch_checks
 distribution_licenses
 output_transaction
 lock_identity

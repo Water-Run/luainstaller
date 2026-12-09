@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-06
 Updated:
-    2026-10-19
+    2026-12-09
 ]]
 
 local host = require("luainstaller.windows_host")
@@ -63,6 +63,18 @@ function M.readFile(value, limit)
         return nil, output, tostring(output):find("file exceeds read limit", 1, true)
             and {limit_exceeded=true, resource="file-bytes", limit=limit, path=value} or nil
     end
+    return output
+end
+
+function M.readRange(value, offset, count)
+    if not valid(value) then return nil, "file path is invalid" end
+    if type(offset) ~= "number" or offset < 0 or offset ~= math.floor(offset) or offset > 4294967295
+        or type(count) ~= "number" or count < 0 or count ~= math.floor(count) or count > 16777216 then
+        return nil, "file range is invalid"
+    end
+    if count == 0 then return "" end
+    local ok, output = host.call("range", value, string.format("%d", offset), string.format("%d", count))
+    if not ok then return nil, output end
     return output
 end
 

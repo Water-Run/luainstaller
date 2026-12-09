@@ -139,6 +139,7 @@ jobs:
           echo "$LUAI_SAMPLE_DEPS_TREE/bin" >> "$GITHUB_PATH"
           export PATH="$LUAI_SAMPLE_DEPS_TREE/bin:$PATH"
           lua test/static_windows_image.lua
+          lua test/arch_checks.lua
           lua test/moonscript.lua
           lua test/moon_boundaries.lua
           lua test/moon_case_aliases.lua

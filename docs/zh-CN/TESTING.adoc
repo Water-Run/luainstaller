@@ -47,6 +47,7 @@ LUA=${LUA:-lua}
 "$LUA" test/process_bounds.lua
 "$LUA" test/process_working_directory.lua
 "$LUA" test/static_windows_image.lua
+"$LUA" test/arch_checks.lua
 "$LUA" test/moonscript.lua
 "$LUA" test/moon_boundaries.lua
 "$LUA" test/moon_case_aliases.lua
@@ -162,6 +163,9 @@ x86_64 生成 C 代码和 PE 审计
 
 |`test/static_windows_image.lua`
 |PE 有界解析和直接启动时对外部 DLL 导入的拒绝
+
+|`test/arch_checks.lua`
+|从少量字节读取静态库、导入库和可执行文件的架构
 
 |`test/moonscript.lua`, `test/moon_failure_cleanup.lua`
 |真实本机编译器、混合模块、禁用检测、源码身份与异常清理

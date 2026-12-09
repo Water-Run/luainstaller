@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-14
 Updated:
-    2026-11-11
+    2026-12-09
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -164,6 +164,7 @@ local product_files = {
     "src/lock_owner.lua",
     "src/lua_abi.lua",
     "src/native_profile.lua",
+    "src/binary_info.lua",
     "src/manifest.lua",
     "src/moon.lua",
     "src/onefile.lua",

@@ -697,6 +697,7 @@ run_version() {
     "$lua" test/process_bounds.lua
     "$lua" test/process_working_directory.lua
     "$lua" test/static_windows_image.lua
+    "$lua" test/arch_checks.lua
     "$lua" test/moonscript.lua
     "$lua" test/moon_boundaries.lua
     "$lua" test/moon_case_aliases.lua

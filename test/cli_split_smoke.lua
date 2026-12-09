@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-24
 Updated:
-    2026-10-13
+    2026-12-09
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -136,6 +136,21 @@ code, out, err = run_cli("luainstaller", { "engines" }, { color = false })
 assert(code == 1)
 assert(out == "")
 assert_contains(err, "error: unknown luainstaller command: engines")
+
+-- luai prints plain text; it accepts and ignores the shared display options.
+code, out, err = run_cli("luai", { "--no-color", "-v", "--progress", "off", "--color=never", "--no-progress" })
+assert(code == 0, err)
+assert_contains(out, "luai ")
+assert(err == "")
+
+code, out, err = run_cli("luai", { "-v", "--format", "json" })
+assert(code == 1)
+assert(out == "")
+assert_contains(err, "error: luai prints plain text; use luainstaller with --format json")
+
+code, out, err = run_cli("luai", { "-v", "--color", "rainbow" })
+assert(code == 1)
+assert_contains(err, "error: --color must be auto, always, or never")
 
 local api = require("luainstaller")
 local captured_moon_options

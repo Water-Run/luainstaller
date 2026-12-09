@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-11
 Updated:
-    2026-11-12
+    2026-12-09
 ]]
 
 if package.config:sub(1, 1) == "\\" then
@@ -91,6 +91,39 @@ function M.readFile(path, limit)
         }
     end
     return content
+end
+
+-- Read at most count bytes from offset; a shorter result means end of file.
+function M.readRange(path, offset, count)
+    if type(offset) ~= "number" or offset < 0 or offset ~= math.floor(offset) or offset > 4294967295
+        or type(count) ~= "number" or count < 0 or count ~= math.floor(count) or count > 16777216 then
+        return nil, "file range is invalid"
+    end
+    local opened, handle, open_err = pcall(io.open, path, "rb")
+    if not opened then return nil, operationError("open", path, handle) end
+    if not handle then return nil, operationError("open", path, open_err) end
+    local seek_ok, position, seek_err = pcall(handle.seek, handle, "set", offset)
+    if not seek_ok or position == nil then
+        pcall(handle.close, handle)
+        return nil, operationError("seek", path, seek_ok and seek_err or position)
+    end
+    local content, read_err = "", nil
+    if count > 0 then
+        local read_ok
+        read_ok, content, read_err = pcall(handle.read, handle, count)
+        if not read_ok then
+            pcall(handle.close, handle)
+            return nil, operationError("read", path, content)
+        end
+        if content == nil and read_err ~= nil then
+            pcall(handle.close, handle)
+            return nil, operationError("read", path, read_err)
+        end
+    end
+    local close_ok, closed, close_err = pcall(handle.close, handle)
+    if not close_ok then return nil, operationError("close", path, closed) end
+    if not closed then return nil, operationError("close", path, close_err) end
+    return content or ""
 end
 
 function M.isRegularFile(path)

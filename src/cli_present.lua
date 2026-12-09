@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-19
 Updated:
-    2026-10-19
+    2026-12-09
 ]]
 
 local M = {}
@@ -243,13 +243,17 @@ function M.displayWidth(text)
     return width
 end
 
+-- Windows system messages (FormatMessage, loadlib) use the ANSI code page,
+-- which the console also uses, so their bytes are written unchanged there.
+M.raw_high_bytes = package.config:sub(1, 1) == "\\"
+
 function M.visible(text)
     text = tostring(text or "")
     local parts, index = {}, 1
     while index <= #text do
         local codepoint, next_index = nextCodepoint(text, index)
         if codepoint < 32 or codepoint == 127
-            or (codepoint >= 128 and next_index == index + 1) then
+            or (codepoint >= 128 and next_index == index + 1 and not M.raw_high_bytes) then
             parts[#parts + 1] = string.format("\\x%02X", codepoint)
         else
             parts[#parts + 1] = text:sub(index, next_index - 1)
@@ -271,7 +275,7 @@ function M.fit(text, columns)
     local kept, width, index = {}, 0, 1
     while index <= #text do
         local codepoint, next_index = nextCodepoint(text, index)
-        local piece = codepoint < 32 or codepoint == 127
+        local piece = (codepoint < 32 or codepoint == 127)
             and string.format("\\x%02X", codepoint) or text:sub(index, next_index - 1)
         local piece_width = codepointWidth(codepoint)
         if width + piece_width > columns - 1 then break end
@@ -498,6 +502,95 @@ function M.flush()
             if ok == nil and err ~= nil then error({ type = "OutputError", message = tostring(err) }) end
         end
     end
+end
+
+local ERROR_DETAIL_FIELDS = {
+    "step", "option", "path", "reason", "compiler", "library_path", "lua_prefix",
+    "lua_abi", "onefile_mode", "host_os", "host_arch", "target_os", "target_arch",
+    "win32_error", "command", "output",
+}
+local MAX_ERROR_DEPTH = 5
+local MAX_ERROR_FAILURES = 8
+
+local function errorHeadline(value)
+    if type(value) ~= "table" then return tostring(value) end
+    if value.type and value.message then
+        return tostring(value.type) .. ": " .. tostring(value.message)
+    end
+    return tostring(value.message or value.type or "unknown error")
+end
+
+local function trimTrailing(value)
+    return (tostring(value):gsub("%s+$", ""))
+end
+
+local function firstLine(value)
+    return (trimTrailing(value):match("^[^\r\n]*"))
+end
+
+local function nestedError(err)
+    if err.cause ~= nil and err.cause ~= "" then return err.cause end
+    if type(err.failures) == "table" and err.failures[1] ~= nil then
+        return err.failures[1]
+    end
+    return nil
+end
+
+-- The deepest reason is usually the actionable one: follow causes, and the
+-- first failure of a candidate list, down to a plain string or a leaf error.
+local function rootCause(err, seen, depth)
+    if type(err) ~= "table" or seen[err] or depth > MAX_ERROR_DEPTH * 2 then return nil end
+    seen[err] = true
+    local nested = nestedError(err)
+    if nested == nil then return nil end
+    if type(nested) == "table" then
+        return rootCause(nested, seen, depth + 1) or errorHeadline(nested)
+    end
+    return tostring(nested)
+end
+
+local function appendErrorDetails(lines, err, indent, seen, depth)
+    if seen[err] then return end
+    seen[err] = true
+    for _, key in ipairs(ERROR_DETAIL_FIELDS) do
+        local value = err[key]
+        if (type(value) == "string" and value ~= "") or type(value) == "number" then
+            lines[#lines + 1] = indent .. key .. ": " .. trimTrailing(value)
+        end
+    end
+    local cause = err.cause
+    if type(cause) == "string" and cause ~= "" then
+        lines[#lines + 1] = indent .. "cause: " .. trimTrailing(cause)
+    elseif type(cause) == "table" and depth < MAX_ERROR_DEPTH and not seen[cause] then
+        lines[#lines + 1] = indent .. "cause: " .. errorHeadline(cause)
+        appendErrorDetails(lines, cause, indent .. "  ", seen, depth + 1)
+    end
+    if type(err.failures) == "table" and depth < MAX_ERROR_DEPTH then
+        for index, failure in ipairs(err.failures) do
+            if index > MAX_ERROR_FAILURES then break end
+            lines[#lines + 1] = string.format("%sfailure %d: %s", indent, index, errorHeadline(failure))
+            if type(failure) == "table" then
+                appendErrorDetails(lines, failure, indent .. "  ", seen, depth + 1)
+            end
+        end
+    end
+end
+
+-- Text form of a structured error. Without verbose output it adds the root
+-- cause's first line; with it, every detail field and the full cause tree.
+function M.errorText(err, verbose)
+    if type(err) ~= "table" then err = {} end
+    local message = tostring(err.message or "operation failed")
+    local lines = { string.format("%s: %s", tostring(err.type or "LuaInstallerError"), message) }
+    if verbose then
+        appendErrorDetails(lines, err, "", {}, 0)
+    else
+        local root = rootCause(err, {}, 0)
+        if root and firstLine(root) ~= "" and firstLine(root) ~= message then
+            lines[#lines + 1] = "cause: " .. firstLine(root)
+        end
+    end
+    return table.concat(lines, "\n")
 end
 
 function M.suggestion(err)

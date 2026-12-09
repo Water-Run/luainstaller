@@ -7,11 +7,12 @@ File:
     toolchain.lua
 Date:
 Updated:
-    2026-10-20
+    2026-12-09
 ]]
 
 local compat = require("luainstaller.compat")
 local lua_abi = require("luainstaller.lua_abi")
+local binary_info = require("luainstaller.binary_info")
 local fs = require("luainstaller.fs")
 local native_profile = require("luainstaller.native_profile")
 local path = require("luainstaller.path")
@@ -1719,14 +1720,43 @@ function M.inspectNativeDependencies(config, module_path, opts)
     }
 end
 
+-- Check a static Lua archive by its header and first object member only;
+-- large archives are never read whole.
+local function verifyStaticArchive(config, candidate)
+    local library_path = candidate.library_path
+    local is_archive, archive_error
+    if fs.isRegularFile(library_path) then
+        is_archive, archive_error = binary_info.isArchive(library_path)
+    else
+        archive_error = "path is not a regular file"
+    end
+    if not is_archive then
+        return nil, makeError("ToolchainError", "A complete static Lua archive is required", {
+            library_path=library_path, cause=archive_error,
+        })
+    end
+    local info = binary_info.archiveMachine(library_path)
+    if info and info.kind == "import" then
+        return nil, makeError("ToolchainError",
+            "The Lua library is an import library for a DLL, not a static archive", {
+                library_path=library_path, library_arch=info.arch,
+            })
+    end
+    local target_arch = platform.normalizeArch(config.profile.target_arch)
+    if info and info.arch and target_arch ~= "unknown" and info.arch ~= target_arch then
+        return nil, makeError("ToolchainError", string.format(
+            "The static Lua archive is %s code but the target is %s", info.arch, target_arch), {
+                library_path=library_path, library_arch=info.arch, target_arch=target_arch,
+            })
+    end
+    return true
+end
+M.verifyStaticArchive = verifyStaticArchive
+
 local function verifyCandidate(config, candidate)
     if config.profile.require_static then
-        local archive, archive_error = fs.readRegularFile(candidate.library_path, 64 * 1024 * 1024)
-        if not archive or archive:sub(1, 8) ~= "!<arch>\n" then
-            return nil, makeError("ToolchainError", "A complete static Lua archive is required", {
-                library_path=candidate.library_path, cause=archive_error,
-            })
-        end
+        local static_ok, static_err = verifyStaticArchive(config, candidate)
+        if not static_ok then return nil, static_err end
     end
     local directory, directory_err = makeProbeDirectory()
     if not directory then return nil, directory_err end

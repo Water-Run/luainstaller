@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-14
 Updated:
-    2026-11-11
+    2026-12-09
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -31,6 +31,7 @@ package.preload["luainstaller.lock_owner"] = function() return dofile("src/lock_
 package.preload["luainstaller.distribution_files"] = function() return dofile("src/distribution_files.lua") end
 package.preload["luainstaller.lua_abi"] = function() return dofile("src/lua_abi.lua") end
 package.preload["luainstaller.native_profile"] = function() return dofile("src/native_profile.lua") end
+package.preload["luainstaller.binary_info"] = function() return dofile("src/binary_info.lua") end
 package.preload["luainstaller.analyzer"] = function() return dofile("src/analyzer.lua") end
 package.preload["luainstaller.logger"] = function() return dofile("src/logger.lua") end
 package.preload["luainstaller.manifest"] = function() return dofile("src/manifest.lua") end

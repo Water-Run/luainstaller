@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-19
 Updated:
-    2026-11-11
+    2026-12-09
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -396,6 +396,58 @@ assert(present.displayWidth(string.char(0xF0, 0x9F, 0x99, 0x82)) == 2)
 assert(present.displayWidth("a" .. string.char(0xCC, 0x81)) == 1)
 assert(present.displayWidth(string.char(0xE4, 0x41)) == 2)
 assert(present.visible("\1") == "\\x01")
+
+-- Text errors show the root cause by default and the whole cause tree with --verbose.
+local nested_error = {
+    type = "StaticLuaUnavailableError",
+    message = "No matching static Lua runtime",
+    onefile_mode = "no-extract",
+    cause = {
+        type = "ToolchainError",
+        message = "Cannot resolve a verified native toolchain",
+        failures = {
+            {
+                type = "ToolchainError",
+                message = "Lua .lib is not a verified static runtime",
+                library_path = "C:/lua/lib/liblua.a",
+                cause = "probe imports a non-system DLL: comctl32.dll",
+            },
+        },
+    },
+}
+local short_error = present.errorText(nested_error, false)
+assert(short_error:find("StaticLuaUnavailableError: No matching static Lua runtime", 1, true), short_error)
+assert(short_error:find("cause: probe imports a non-system DLL: comctl32.dll", 1, true), short_error)
+assert(not short_error:find("library_path", 1, true), short_error)
+local long_error = present.errorText(nested_error, true)
+assert(long_error:find("cause: ToolchainError: Cannot resolve a verified native toolchain", 1, true), long_error)
+assert(long_error:find("failure 1: ToolchainError: Lua .lib is not a verified static runtime", 1, true), long_error)
+assert(long_error:find("library_path: C:/lua/lib/liblua.a", 1, true), long_error)
+assert(long_error:find("cause: probe imports a non-system DLL: comctl32.dll", 1, true), long_error)
+local multiline_error = present.errorText({ type = "ToolchainError", message = "build failed",
+    cause = "first line\nsecond line" }, false)
+assert(multiline_error == "ToolchainError: build failed\ncause: first line", multiline_error)
+assert(present.errorText({ type = "X", message = "same", cause = "same" }, false) == "X: same")
+local deep_error = { type = "E0", message = "m0" }
+local deep_cursor = deep_error
+for depth = 1, 12 do
+    deep_cursor.cause = { type = "E" .. depth, message = "m" .. depth }
+    deep_cursor = deep_cursor.cause
+end
+local deep_text = present.errorText(deep_error, true)
+assert(not deep_text:find("E12", 1, true), deep_text)
+local cyclic_error = { type = "Cycle", message = "loop" }
+cyclic_error.cause = cyclic_error
+assert(present.errorText(cyclic_error, true):find("Cycle: loop", 1, true))
+
+-- Windows system messages arrive in the ANSI code page; the console shows them as is.
+local saved_raw_high_bytes = present.raw_high_bytes
+present.raw_high_bytes = false
+assert(present.visible(string.char(0xB2, 0xBB)) == "\\xB2\\xBB")
+present.raw_high_bytes = true
+assert(present.visible(string.char(0xB2, 0xBB) .. "\27") == string.char(0xB2, 0xBB) .. "\\x1B")
+present.raw_high_bytes = saved_raw_high_bytes
+assert(present.raw_high_bytes == (package.config:sub(1, 1) == "\\"))
 assert(present.fit("中文中文中文", 5) == "中文…")
 assert(type(present.streamIsTTY(1, true)) == "boolean")
 assert(type(present.streamIsTTY(2, true)) == "boolean")

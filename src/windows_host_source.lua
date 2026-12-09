@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-06
 Updated:
-    2026-10-20
+    2026-12-09
 ]]
 
 return [====[
@@ -16,7 +16,7 @@ return [====[
  * Author: WaterRun
  * File: windows_host.c
  * Date: 2026-10-06
- * Updated: 2026-10-20
+ * Updated: 2026-12-09
  * Keep src/windows_host_source.lua synchronized with this file.
  * Uses Windows XP APIs only; no Lua headers or import library are needed.
  */
@@ -579,6 +579,28 @@ static int read_file(context *ctx, const wchar_t *path, DWORD limit)
         if (!size) break;
         if (limit && ctx->result.size + size > limit) return fail(ctx, "file exceeds read limit");
         if (!append(ctx, &ctx->result, chunk, size)) return 0;
+    }
+    close_handle(ctx, file);
+    return 1;
+}
+
+/* Read at most count bytes starting at offset; a short result means end of file. */
+static int read_range(context *ctx, const wchar_t *path, DWORD offset, DWORD count)
+{
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    char chunk[65536];
+    DWORD size, want;
+    LARGE_INTEGER position;
+    if (file == INVALID_HANDLE_VALUE) return win_fail(ctx, "read file");
+    if (!track(ctx, file)) return 0;
+    position.QuadPart = offset;
+    if (!SetFilePointerEx(file, position, NULL, FILE_BEGIN)) return win_fail(ctx, "position file");
+    while (count) {
+        want = count > sizeof(chunk) ? (DWORD)sizeof(chunk) : count;
+        if (!ReadFile(file, chunk, want, &size, NULL)) return win_fail(ctx, "read file");
+        if (!size) break;
+        if (!append(ctx, &ctx->result, chunk, size)) return 0;
+        count -= size;
     }
     close_handle(ctx, file);
     return 1;
@@ -1626,6 +1648,14 @@ static int dispatch(context *ctx)
         value = 0;
         if (ctx->count > 2 && !decimal(ctx, 2, &value)) return 0;
         return read_file(ctx, path, value);
+    }
+    if (equals(op, "range")) {
+        DWORD offset = 0, count = 0;
+        if (ctx->count != 4 || !decimal(ctx, 2, &offset) || !decimal(ctx, 3, &count)) {
+            return ctx->ok ? fail(ctx, "range needs an offset and a byte count") : 0;
+        }
+        if (count > 16777216) return fail(ctx, "range byte count exceeds 16 MiB");
+        return read_range(ctx, path, offset, count);
     }
     if (equals(op, "write")) {
         if (ctx->count != 3) return fail(ctx, "missing file contents");

@@ -7,6 +7,17 @@ truth for the exact contents of a published version.
 
 == Unreleased
 
+=== Changes
+
+* Text errors show the underlying cause: the root cause by default, and the
+  full cause tree with every detail field under `--verbose`. Windows system
+  messages are printed in the console code page instead of `\xNN` escapes.
+* `luai` accepts and ignores `--color`, `--no-color`, `--progress` and
+  `--no-progress`, so the same options work with both commands.
+* The static Lua archive check reads only the archive header and its first
+  object member, so archives larger than 64 MiB work. Import libraries and
+  archives built for another architecture are rejected with a clear message.
+
 == 1.8.3 - 2026-11-12
 
 === Changes

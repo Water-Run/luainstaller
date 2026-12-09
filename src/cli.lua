@@ -10,7 +10,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-11-11
+    2026-12-09
 ]]
 
 local function localFileExists(path)
@@ -64,6 +64,7 @@ local function installSourcePreloads()
         "luainstaller.distribution_files",
         "luainstaller.lua_abi",
         "luainstaller.native_profile",
+        "luainstaller.binary_info",
         "luainstaller.analyzer",
         "luainstaller.logger",
         "luainstaller.manifest",
@@ -116,6 +117,9 @@ local function installSourcePreloads()
     end
     package.preload["luainstaller.native_profile"] = package.preload["luainstaller.native_profile"] or function()
         return dofile(sourcePath("native_profile.lua"))
+    end
+    package.preload["luainstaller.binary_info"] = package.preload["luainstaller.binary_info"] or function()
+        return dofile(sourcePath("binary_info.lua"))
     end
     package.preload["luainstaller.analyzer"] = package.preload["luainstaller.analyzer"] or function()
         return dofile(sourcePath("analyzer.lua"))
@@ -684,26 +688,7 @@ local function parseActionOptions(parser, action)
 end
 
 local function structuredErrorText(result, verbose)
-    local err = result and result.error or {}
-    local err_type = err.type or "LuaInstallerError"
-    local message = err.message or "operation failed"
-    local text = string.format("%s: %s", err_type, message)
-    if not verbose then return text end
-    local details = {}
-    for _, item in ipairs({
-        { "command", err.command },
-        { "output", err.output },
-        { "cause", err.cause },
-    }) do
-        local value = item[2]
-        if type(value) == "string" and value ~= "" then
-            details[#details + 1] = item[1] .. ": " .. value:gsub("%s+$", "")
-        end
-    end
-    if #details > 0 then
-        text = text .. "\n" .. table.concat(details, "\n")
-    end
-    return text
+    return present.errorText(result and result.error or {}, verbose)
 end
 
 local function renderClassicVerboseTrace(result)
@@ -1096,6 +1081,18 @@ local function runLogs(parser, style, ui)
 end
 
 local function runLuai(args, context)
+    -- luai output is always plain text without animation; the shared display
+    -- options are validated and then ignored so scripts can pass them to both.
+    local display, stripped, display_err = present.takeDisplay(args, KNOWN_VALUE_OPTIONS, KNOWN_OPTION_TOKENS)
+    if not display then
+        writeClassicError(display_err)
+        return 1
+    end
+    if display.format == "json" then
+        writeClassicError("luai prints plain text; use luainstaller with --format json")
+        return 1
+    end
+    args = stripped
     local parser = ArgumentParser.new(args)
     local ui = Ui.new({ color = false, animations = false })
     context._ui = ui
