@@ -279,17 +279,27 @@ function M.extension(value)
     return name:match("(%.[^%.]+)$")
 end
 
---@description: Dotted module name from a Lua file path relative to entry's directory.
-function M.moduleNameFromLuaPath(lua_path, entry)
-    local source = M.normalize(M.absolute(lua_path))
-    local entry_dir = M.dirname(M.absolute(entry or source))
-    local relative = M.relativeWithin(source, entry_dir)
+-- A Windows directory can distinguish case. If the root was spelled
+-- differently, compare its actual ancestors before assigning a project ID.
+function M.relativeSourcePath(source, root)
+    source = M.absolute(source)
+    root = M.absolute(root)
+    local relative = M.relativeWithin(source, root)
     if relative and IS_WINDOWS then
-        local from_entry = M.join(entry_dir, relative)
-        if from_entry ~= source and not require("luainstaller.fs").sameFile(source, from_entry) then
-            relative = nil
+        local from_root = M.join(root, relative)
+        if from_root ~= source then
+            local ancestors = process.guardOutputParents(source)
+            if not ancestors or not process.guardOutputParents(from_root, ancestors) then return nil end
         end
     end
+    return relative
+end
+
+--@description: Dotted module name from a Lua file path relative to entry's directory.
+function M.moduleNameFromLuaPath(lua_path, entry)
+    local source = M.absolute(lua_path)
+    local entry_dir = M.dirname(M.absolute(entry or source))
+    local relative = M.relativeSourcePath(source, entry_dir)
     if not relative then
         if source:match("/init%.lua$") then
             local package_name = M.basename(M.dirname(source))

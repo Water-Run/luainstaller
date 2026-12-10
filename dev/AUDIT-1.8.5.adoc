@@ -53,3 +53,16 @@ xref:PLAN-1.9.0.adoc[1.9] 用显式模块名作为额外的扫描入口，验收
 另用短输入将标准输入、标准输出和标准错误分别接到管道。目录包与解包单文件均读到 `hello`，两条输出分别正确，
 并将应用的退出码 23 返回给调用方。此项作为 B9a 的回归对照。
 本轮没有运行 Linux、LuaJIT 或旧版 Windows，也没有验证任何修复后的产物。
+
+== 实现与本机回归
+
+Windows x64、官方 Lua 5.5.0 与 MSVC 实测：`test/packaging_paths.lua` 在 1.8.4 上分别报出同名 DLL 冲突、
+固定 Lua/C 搜索项缺失、手工模块名丢失及解包参数过长。修复后，目录和解包单文件均从独立工作目录加载两份真 DLL；
+测试逐一核对清单中的路径和 SHA-256，再删除源码和输入库运行产物。
+
+在启用大小写敏感的 NTFS 目录中，`project/pkg/part.lua` 与 `PROJECT/pkg/part.lua` 还是两个不同输入。
+仅修正模块名时，清单误将二者列为同一目标。清单、启动器和手工模块名现共用源码归属判定；
+同一入口实测可分别用 `pkg.part` 和 `part` 加载两个文件，返回各自的值。
+
+`native_bundle`、`native_onefile`、`version_contract`、`cli_split_smoke`、`release_docs_contract`、
+本机 Lua 语法及 shell 语法检查和 rockspec lint 通过。发布验收以最终提交的原生矩阵为准。

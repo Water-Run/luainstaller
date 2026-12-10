@@ -144,7 +144,7 @@ check("fixed-cpath", function(dir)
 end)
 
 if windows then
-    check("manual-case", function(dir)
+    local function manualCase(dir)
         local project = path.join(dir, "project")
         local pkg = path.join(project, "pkg")
         assert(fs.makeDirectory(project))
@@ -157,18 +157,30 @@ assert(require("pkg") == "init" and require("pkg.init") == "init")
         assert(fs.writeFile(path.join(pkg, "part.lua"), [[return "part"]]))
         assert(fs.writeFile(path.join(pkg, "init.lua"), [[return "init"]]))
         local alias = path.join(dir, "PROJECT/pkg")
+        local inputs = {path.join(pkg, "part.lua"), path.join(pkg, "init.lua")}
         if not fs.isRegularFile(path.join(alias, "part.lua")) then
             -- On a case-sensitive Windows directory these are separate inputs.
             assert(fs.makeDirectory(alias))
             local other = path.join(alias, "part.lua")
             assert(fs.writeFile(other, [[return "external"]]))
-            assert(path.moduleNameFromLuaPath(other, entry) == "part")
-            return
+            inputs[#inputs + 1] = other
+            assert(fs.writeFile(entry, [[
+assert(require("pkg.part") == "part" and require("part") == "external")
+assert(require("pkg") == "init" and require("pkg.init") == "init")
+]]))
+        else
+            inputs = {path.join(alias, "part.lua"), path.join(alias, "init.lua")}
         end
         local built = build(entry, path.join(dir, "app"), {discovery_mode = "manual",
-            include = {path.join(alias, "part.lua"), path.join(alias, "init.lua")}})
+            include = inputs})
         assert(fs.removeTree(project))
+        if fs.isRegularFile(path.join(alias, "part.lua")) then assert(fs.removeTree(path.dirname(alias))) end
         run(built.executable)
+    end
+    check("manual-case", manualCase)
+    check("case-sensitive", function(dir)
+        local enabled = process.outputCommand("fsutil.exe", {"file", "SetCaseSensitiveInfo", dir, "enable"})
+        if enabled then manualCase(dir) end
     end)
 
     check("long-command", function(dir)

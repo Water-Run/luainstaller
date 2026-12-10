@@ -106,7 +106,7 @@ end
 
 local function logicalSourceId(source_path, entry_root, content)
     local canonical = normalizePath(absolutePath(source_path))
-    local relative = path.relativeWithin(canonical, entry_root)
+    local relative = path.relativeSourcePath(canonical, entry_root)
     if relative then return normalizePath(relative) end
     local name = basename(canonical):gsub("[^%w._-]", "_")
     if name == "" or name == "." or name == ".." then name = "source" end

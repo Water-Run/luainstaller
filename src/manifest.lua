@@ -56,7 +56,7 @@ local function fileHash(path)
 end
 
 local function logicalSourceId(source, entry_dir, content_hash)
-    local relative = path.relativeWithin(source, entry_dir)
+    local relative = path.relativeSourcePath(source, entry_dir)
     if relative then return normalizePath(relative) end
     local name = basename(source):gsub("[^%w._-]", "_")
     if name == "" or name == "." or name == ".." then name = "source" end
