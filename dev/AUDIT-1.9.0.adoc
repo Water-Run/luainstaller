@@ -1,0 +1,101 @@
+= luainstaller 1.9.0 分发能力调查
+:toc:
+:sectanchors:
+
+2026-12-10。基线是已发布的 `v1.8.5`（`90387c7`）。这里记录选型依据，拟交付接口和验收条件见
+xref:PLAN-1.9.0.adoc[1.9.0 设计]。以下“新增”均指计划。
+
+== 从应用出发
+
+[cols="2,3,4",options="header"]
+|===
+|应用 |已经可用 |用来决定 1.9 的问题
+|单脚本、LuaFileSystem、LuaSocket
+|入口、普通模块和 C 模块已能用一条命令打包。1.8.5 已处理不同包中同名的 `core.dll`。
+|这些是兼容性对照。启用新的收集能力后，普通项目仍应选中相同的模块和单文件模式。
+|Luacheck、Neovim 的 Lua 子树
+|仓库的真实项目用例为解析器设置 `LUA_PATH`，对 Neovim 使用专门的包装入口。
+|项目应能保存有序的模块搜索根。嵌入式宿主提供的功能仍需宿主，打包若干 Lua 文件不能代替整个 Neovim。见 xref:../test/REALWORLD_CASES.txt[实际用例及命令]。
+|可选插件、模板、带数据库的工具
+|1.8.5 审计里的插件可用手工列表运行。`savinglua` 使用 SQLite、`cjson` 和 `lsqlite3`。
+|插件自己也会加载依赖。随包模板、初始数据库和用户正在修改的数据库有不同的生命周期。资源 API 只负责前两者的原始副本。见 xref:AUDIT-1.8.5.adoc[插件实例]及 xref:../test/savinglua/src/savinglua/store.lua[SQLite 用例]。
+|yaca
+|项目自己构建 32 位 Lua、原生 C 代码和 Mbed TLS，替换 Lua 的初始化文件，再用编译器包装脚本给链接步骤加资源和 GUI 参数。
+|保留应用特有的 C 库构建。让 luai 接受其静态库、注册模块、链接系统库，并把资源编进实际运行及对外分发的 exe。见 https://github.com/Water-Run/yaca/blob/678f9fe62c4003ccf2ad84d406226234af5d9e9a/tools/build.lua[构建脚本]和 https://github.com/Water-Run/yaca/blob/678f9fe62c4003ccf2ad84d406226234af5d9e9a/native/yaca.rc[资源文件]。
+|===
+
+== 用 1.8.5 和本机工具链验证假设
+
+以下探针在 Windows x64、官方 Lua 5.5.0 上使用临时项目。工具链试验用于选择实现路径，完整 yaca 迁移和跨平台产物运行留到实现验收。
+
+[cols="2,4,4",options="header"]
+|===
+|问题 |可重复的对照 |观察与决定
+|复制数据还是定位数据？
+|入口从当前目录用 `io.open("template.txt","rb")` 读取模板。用 Lua 在项目目录运行，再用 `luai -a data.lua --include template.txt`，最后将普通目录包从无模板的目录启动。
+|Lua 读到了模板。`--include` 拒绝非 Lua 输入。普通目录包构建成功，异地启动读文件失败。新增显式数据映射和运行时资源根，两项一起验收。
+|私有 DLL 放在哪里？
+|用 MSVC 构建 `consumer.dll`，普通导入项为 `luai_plan_private.dll`。让 `luaopen_consumer` 把私有库函数的返回值 37 压栈。对同一目录包清空 `PATH`、`LUA_PATH`、`LUA_CPATH` 并从第三个目录启动，每次只放一份私有库。
+|未携带私有库时失败。放在 `.luai/native` 时仍失败，放到启动器旁边时得到 37。Windows 首版按加载名放到内层 exe 目录，并核对 PE 导入表。这一结果只覆盖本机的普通导入。见 https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-search-order[Windows DLL 查找规则]。
+|GUI 资源可以共用一种中间文件吗？
+|同一份含编号 17 的 `RCDATA` 和同一 C 入口。MSVC x64 用 `rc /fo gui.res gui.rc`，链接时带 `/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup`。MinGW i686 用 `windres -O coff -i gui.rc -o gui32.o`，再用 `gcc -mwindows` 链接。
+|两个 PE 的 Subsystem 均为 2，通过 Windows 资源 API 从两者读回相同的 6 字节。再在两个目录编译，MSVC 用 `/Brepro`、MinGW 用 `--no-insert-timestamp`，各自的资源对象和 exe 字节相同。本机 GNU 链接器直接使用 MSVC 的原始 `.res` 失败。按工具链保留实际参与链接的材料。图标、清单、版本资源仍需专门 fixture。见 https://sourceware.org/binutils/docs/binutils/windres.html[windres 格式说明]。
+|手工补文件能否表达插件依赖？
+|入口通过别名调用 `require`，插件中有字面 `require("helper")`。用发布版 1.8.5 重跑：源码输出 `plugin-ok`，传入 `--include plugin.lua` 构建成功，再从源码树以外启动。
+|进入插件后才报缺 `helper`。按名声明应成为分析起点，现有手工列表的逐文件语义可继续服务于需要完全控制的项目。见 xref:AUDIT-1.8.5.adoc[原始复现]。
+|===
+
+== PyInstaller 6.22.3 的能力去向
+
+按用户要完成的工作比对。一个 PyInstaller 开关不必对应一个 luai 开关。同类选项在一行给出处置。
+
+[cols="2,3,4",options="header"]
+|===
+|PyInstaller 能力 |luai 1.8.5 基础 |1.9 取舍
+|单目录、单文件、名称、输出位置、支持文件目录
+|`--dir`、`--file`、`-o`、固定 `.luai` 布局，另有静态免解包。
+|沿用三种产物。新材料决定 `auto` 是否需要解包。
+|搜索路径、隐藏导入、子模块收集、排除
+|静态、运行时、手工三种发现，已有文件级 include/exclude。
+|加入有序搜索根、按名递归收集和有界包收集。现有 `--exclude` 在发现后按路径过滤，与 PyInstaller 的按名排除并不等价。首版沿用已有过滤，用 runtime 或手工模式处理运行分支。若实际项目需要在解析前裁剪整个可选包，再单独设计按名排除。
+|数据收集、按包收集、运行时定位
+|能打包 Lua 和 MoonScript 源码，入口 `arg[0]` 保留调用写法。
+|显式文件或目录映射，提供资源根。把所有安装的 rock 连同示例、缓存、测试一起复制的收益不足。
+|二进制文件、依赖分析、ctypes
+|已能携带 Lua C 模块、显式 LuaJIT FFI 库，并在部分平台诊断外部依赖。
+|新增显式私有共享库和导入核对。保留 `--ffi-library`。任意外部工具、全机自动搜库或重写系统二进制另案评估。
+|图形程序、图标、版本、manifest、UAC
+|可检查目标位数及最终静态 PE 的系统 DLL。
+|Windows 用子系统与一个 `.rc` 覆盖这些资源。UAC 声明可写在应用自己的 manifest 里。启动画面、隐藏既有控制台和图标转换暂缓。
+|spec、分析 hooks、运行 hooks、包元数据
+|Lua API 已能保存可信的构建配方，入口脚本可初始化应用。LuaRocks 负责安装。
+|首版给出可运行的 `build.lua` 配方及 LuaRocks 树用法。可复用的包规则先用普通返回表的 Lua 模块。需要同一规则的多个真实项目出现后，再考虑自动发现 hooks 或读取 rock 元数据。
+|缺失导入报告、依赖关系图、归档检查
+|已提供 trace、详细错误、JSON、分发清单和 `--luainstaller-extract`。
+|扩展现有结果，列出来源、最终路径、选型原因和未解析导入。单独的 HTML 图、交互归档浏览器、二进制分析命令暂缓。
+|打包后仍从开发机加载未声明模块
+|luai 优先加载已打包的模块，未声明的名字仍可能由普通 Lua 搜索器找到。
+|用无系统 Lua 的目标环境验证独立性。全局禁用宿主搜索会改变现有应用的扩展机制，首版保留该机制。
+|构建目录、清缓存、覆盖旧产物、运行时临时目录、信号和子进程
+|已有私有 staging、输出所有权检查、恢复和解包缓存，平台各有进程生命周期处理。
+|资源、私有库沿用同一事务和生命周期。通用工作目录定制、强制覆盖、指定解包根及信号开关暂缓。保留应用启动外部进程时的宿主环境。
+|macOS .app、通用二进制、平台签名，Linux 平台细节
+|现按本机架构构建。平台验证范围见 xref:../docs/PLATFORMS-NATIVE-LIMITS.adoc[平台指南]。
+|私有库按各平台的加载语义处理。macOS 图形应用布局、签名、公证、universal2 需要独立的 Mac 交付用例及原生验收。安装器与跨 OS 构建继续独立于 luai。
+|UPX、strip、字节码优化、解释器参数、启动性能
+|官方 Lua 与 LuaJIT 有各自 ABI 和运行时身份。luai 打包源文本，并提供重链接材料。
+|本版保留现有执行语义。压缩、字节码、解释器调优及 o1/o2/o3 需要另立性能基线。
+|多入口合包、共享依赖、Python multiprocessing、特定 Python 包适配
+|每个 Lua 程序有一个入口，项目脚本可以多次调用 `bundle`。
+|多个程序先各自产出。共享安装树、冻结 Python 子进程及 Python 包专用规则没有本版 Lua 应用用例。
+|===
+
+上述处置参考以下官方章节。
+https://pyinstaller.org/en/v6.22.3/usage.html[命令与平台选项]、
+https://pyinstaller.org/en/v6.22.3/spec-files.html[spec 与多程序构建]、
+https://pyinstaller.org/en/stable/hooks.html[分析和运行时 hooks]、
+https://pyinstaller.org/en/stable/runtime-information.html[资源位置]、
+https://pyinstaller.org/en/stable/feature-notes.html[外部库等专项能力]、
+https://pyinstaller.org/en/stable/advanced-topics.html[归档、二进制检查与可重复构建]、
+https://pyinstaller.org/en/stable/when-things-go-wrong.html[诊断]及
+https://pyinstaller.org/en/stable/common-issues-and-pitfalls.html[子进程与平台注意事项]。

@@ -1,102 +1,262 @@
-= luainstaller 1.9.0 面向 Lua 应用的 PyInstaller 功能对齐
+= luainstaller 1.9.0 应用分发设计
 :toc:
+:toclevels: 2
 :sectanchors:
 
-状态：排队，尚未实现。基线为已发布的 xref:AUDIT-1.8.5.adoc[1.8.5]。
-目标是让有数据文件、可选插件或私有动态库的 Lua 应用也能独立分发，并让 Windows 图形程序可用公开接口构建。
-单脚本继续从一条 `luai -b main.lua` 开始。以下按使用场景排期，选项拼写在实现时定稿。
+状态：设计已整理，尚未实现。基线为已发布的 `v1.8.5`（`90387c7`）。
+本版同时面向带模板、插件或私有动态库的 Lua 程序，以及像 yaca 一样可直接启动、带资源的 Windows 原生 GUI 程序。
+验收时移走源码和开发机依赖，从另一个工作目录运行交付件。普通脚本仍从 `luai -b main.lua` 开始。
 
-== 已有能力及主要差距
+xref:AUDIT-1.9.0.adoc[能力对照与本机实验]给出了 PyInstaller 各类能力的去向、真实项目和选择依据。
+以下是建议定稿的 1.9 接口，命令示例供实现及验收使用。
+
+== 构建入口
+
+继续使用 `luai -a/-t/-b`、`luainstaller analyze/trace/build` 和 `require("luainstaller").bundle(opts)`。
+短命令处理简单项目，复杂项目把同一份 API 参数保存为 `build.lua`，用 `lua build.lua` 运行。
+从命令和 API 传入的相对源路径都相对于构建进程的工作目录。例子均从项目根运行。
+
+[cols="3,3,4",options="header"]
+|===
+|拟新增选项 |Lua API |用途
+|`--search-dir DIR` |`search_dirs = {"vendor/lua"}` |有序的额外模块搜索根，可重复。
+|`--module NAME` |`modules = {"drivers.csv", "plugins.*"}` |补入模块及依赖，末尾 `.*` 表示收集该包中的源码模块。
+|`--add-data DEST=SOURCE` |`data = {{dest="templates", source="app/templates"}}` |把文件放到指定资源路径，或把目录内容挂到该路径。
+|`--max-input-entries N` |`max_input_entries = 4096` |显式资源目录和插件包合计的遍历条目限额，默认 4096。
+|`--shared-library NAME=FILE` |`shared_libraries = {["codec.dll"]="vendor/codec.dll"}` |应用或原生模块需要由操作系统加载的私有共享库。
+|`--static-module NAME=FILE` |`static_modules = {["yaca.native"]="build/libyaca.a"}` |把一个 C 源文件或静态归档链接进启动器，同时注册模块。
+|`--builtin NAME` |`builtins = {"host.ui"}` |声明由定制运行库或应用初始化实际提供的模块。
+|`--link-library NAME` |`link_libraries = {"ws2_32", "ole32"}` |传给系统链接器的库名，保留相对顺序。
+|`--windows-subsystem console/gui` |`windows_subsystem = "gui"` |选择 Windows PE 子系统，默认 console。
+|`--windows-resource FILE.rc` |`windows_resource = "native/app.rc"` |图标、版本信息及应用 manifest 共用一个资源输入。
+|`--windows-utf8-args`、`--no-windows-utf8-args` |`windows_utf8_args = true/false` |GUI 默认开启，console 默认沿用系统代码页。
+|===
+
+映射选项沿用 `--ffi-library NAME=PATH` 的方向，从第一个等号切分，右侧可以是含盘符、空格或等号的原生路径。
+CLI 的数据目标需要含等号时用 API 的独立字段表示。重复映射到同一来源和目标可去重，冲突值在 CLI 进入 Lua 表前即报错。
+控制台默认、已有选项、`--` 后转交的程序参数及短 CLI 的文本输出沿用 1.8.5。
+平台专用选项在其他目标上返回带选项名的 `InvalidOptionsError`。
+在 CLI 内以同一份选项描述生成两套帮助的选项段、已知选项表和 CLI 到 API 的映射。保持 `luai -b` 与
+`luainstaller build` 各自的命令语法。契约测试比对描述表、公开 API、双语 USAGE 和手册，避免为同一行为维护两套解析器。
+
+[source,sh]
+----
+luai -b app/main.lua --file --module drivers.csv \
+  --add-data templates=app/templates -o build/report
+----
+
+同一个项目的构建脚本如下。要检查选中了哪些文件，把同一张表交给 `trace`。未来增加包专用配方时，可让项目中的普通 Lua 模块返回这些声明。
+
+[source,lua]
+----
+local luainstaller = require("luainstaller")
+local result = luainstaller.bundle({
+    entry = "app/main.lua",
+    out = "build/report",
+    mode = "onefile",
+    modules = {"drivers.csv"},
+    data = {{dest = "templates", source = "app/templates"}},
+})
+if not result.ok then
+    io.stderr:write(result.error.message, "\n")
+    os.exit(1)
+end
+print(result.executable)
+----
+
+== 模块发现
+
+搜索顺序::
+保留内置模块、相对导入和各模式已有的入口搜索规则。在入口自带的搜索根之后、环境中的模板之前插入
+`search_dirs`，按声明顺序尝试 `?.lua`、`?/init.lua` 及该平台的 C 模块模板和 C-root 回退。
+仍支持 1.8.5 的固定文件模板。运行时发现把显式搜索根也传给被跟踪的解释器，原样保留调用方的 cwd 和参数。
+LuaRocks 树可继续使用 `luarocks path`，也可在配方中分别声明源码和原生模块所在目录。
+
+显式模块::
+对每个 `--module NAME` 调用同一个解析器。Lua 文件是额外扫描起点，C 模块沿用现有别名、ABI 与复制规则。
+入口和额外起点共用访问集合、循环诊断、哈希及配额。显式名找不到即报错，并标明是用户声明。
+`--include PATH` 仍补入单个源文件。`-d manual` 仍由用户列全依赖，此模式下 `--module NAME` 仅按名解析并加入，
+不递归扫描。运行时发现取实际加载记录与显式模块闭包的并集，只执行原有的一次跟踪。
+
+插件目录::
+`--module 'plugins.*'` 展开首个可枚举的文件系统包目录，按模块名排序。递归纳入 `.lua`，
+以及已启用 MoonScript 时的 `.moon`，识别 `init` 别名，把包根中存在的初始化模块也纳入。
+不猜测 C 归档、C-root 或自定义 searcher 能导出哪些名字，此类模块按确切名字声明。
+展开结果为空、同名异源、被遮蔽而与实际解析路径不同均给出具体诊断。多个安装目录不会被无声混合。
+文件系统只允许枚举实际存在的普通目录。逐项应用输入限额，拒绝遍历链接。模块名按 Lua 的拼写区分，落盘冲突按目标平台判定。
+CLI 示例给 `*` 加引号，避免 shell 展开。仅支持这一种尾缀。
+
+动态调用::
+对静态分析中的 `require("drivers." .. name)` 识别字面命名空间。当配方显式给出这个命名空间的候选模块，
+或声明了对应的包目录时，记录该调用由哪些声明覆盖，继续扫描文件余部。确切名称声明仅覆盖列出的后端。
+未列出的值仍由 Lua 的正常查找规则处理。在干净目标上逐一运行应用承诺支持的后端。
+`require(name)`、任意表达式、来自其他命名空间的动态调用仍保留 `DynamicRequireError` 和行号，可选择 runtime 或 manual。
+不要让某处的一个显式声明把整个程序的动态诊断关闭。
+
+整合::
+沿用 `pcall(require, ...)` 的可选依赖语义及 require 的作用域识别。显式要求的根被 `--exclude` 排除时报冲突。
+普通扫描依赖沿用既有排除语义。MoonScript 先将显式根映射到临时 Lua 树，复用已有源码身份和原始材料导出。
+运行时跟踪应报告实际解释器中无法加载的内置或静态模块。可换用有对应模块的匹配解释器，或用静态发现完成构建。
+
+== 数据文件与程序内定位
+
+* `DEST` 是 `.luai/data/` 下的相对目标。文件映射的目标含文件名，目录映射把目录中的文件按原层级放到目标下。
+  `.` 可用作目录映射的根。仅登记普通文件，空目录不构成可分发输入。数据作为应用只读初始材料提供。
+* 构建时按目标文件系统的规则检查路径、大小写、重复目标以及文件与目录冲突。
+  遍历不跟随符号链接或 Windows 重解析点，拒绝将输出或 staging 包含在输入目录中。
+  在枚举时就统计文件及目录条目，与插件包共用 `max_input_entries`。恰好达到上限允许，再增加一项即返回带路径和限额的 `ResourceLimitExceededError`。资源字节计入 `max_bundle_bytes`。
+  Lua 源码大小和模块数量继续受原有的 `max_source_bytes`、`max_deps` 约束。测试至少含一个超过默认 36 个模块配额的纯数据目录，
+  以及恰好达上限和超出一项的空文件集合。4096 为本设计的默认值，需在实现时测量首次解包的内存和文件句柄。
+* 有数据时，启动器在执行入口前写入 `package.luai_resource_dir`，值为本次运行可读的绝对目录。
+  目录包用实际启动器定位。解包单文件用内层启动器定位。运行时发现用相同映射的临时资源目录。
+  `arg[0]` 保留启动时的写法，用户打开的相对输入仍相对于原工作目录。
+  可在同一 Lua 状态中多次调用的运行器须在成功和错误路径上恢复原资源根，测试第二次运行不会读到第一次的项目。
+* 例如 `app/main.lua` 和 `app/templates/report.txt` 一同开发。下面的代码在源码和产物中均可用，
+  运行源码时也无需安装打包器。需要修改数据库或设置时，由应用把初始文件复制到自己的可写位置。
+
+[source,lua]
+----
+local root = package.luai_resource_dir
+if not root then
+    local source = debug.getinfo(1, "S").source:sub(2)
+    root = source:match("^(.*)[/\\]") or "."
+end
+local file = assert(io.open(root .. "/templates/report.txt", "rb"))
+local template = assert(file:read("*a"))
+assert(file:close())
+----
+
+需要真实路径的第三方模板引擎、`io.open`、`loadfile` 和 `dofile` 都可使用该根。用户在源码或应用中明确提供路径。
+首版不拦截文件 API，也不从任意字符串猜资源。仅接受字符串内容的应用可继续把小常量写成 Lua 模块，保留免解包形式。
+
+== 私有动态库与系统依赖
+
+`--shared-library NAME=FILE` 中的 NAME 是加载器请求的单个文件名。例如可将实际文件 `libcodec.so.1.4` 登记为
+`libcodec.so.1`。文件按内容快照随包，两级依赖也分别声明。每个目标加载名只有一个提供者。
+与 Lua 运行库、系统保留名、普通 C 模块或 FFI 绑定在实际位置冲突时，构建错误列出双方。
+现有 `--ffi-library codec=FILE` 仍绑定 `ffi.load("codec")`。其下游库由新选项提供。
+`--system-dll` 用于免解包 PE 的系统导入许可，`--link-library` 用于构建时链接。
 
 [cols="2,3,4",options="header"]
 |===
-|打包任务 |1.8.4 可用 |1.9 安排
-
-|在没有语言运行时的机器上启动
-|目录包、解包单文件；纯 Lua 配静态运行库还可免解包。支持官方 Lua 和 LuaJIT。
-|沿用三个模式及 `auto` 选择。需要磁盘文件的输入应参与模式判定。
-
-|附带模板、配置或图片
-|现有 `--include` 接受 Lua 源码。应用自行分发普通数据。
-|优先交付文件或目录的资源映射，以及应用在运行时找到这些资源的方式。
-
-|收集扫描看不到的导入
-|已有静态、运行时、手工发现，路径包含、排除和 `trace`。手工补入的文件不会作为静态扫描起点。
-|优先交付按模块名补入并递归分析。用现有 trace 说明模块由谁带入。
-
-|携带私有动态库
-|能处理 `require` 加载的 C 模块，及通过 `--ffi-library` 声明的 LuaJIT 库；其下游动态库通常由目标机提供。
-|优先支持用户明确指定的随包动态库，验证操作系统加载器确实能找到它。
-
-|交付桌面程序
-|Windows 启动器默认使用控制台。yaca 仍需定制 Lua 初始化代码和链接命令。
-|接续原生 Windows 方案，支持 GUI 子系统、PE 资源、静态模块和可重链接产物。
-
-|复用构建配方和包专用规则
-|可以把 `luainstaller.bundle(opts)` 写在项目的 Lua 构建脚本中，CLI 和 API 也能输出诊断。
-|先用同一套 API 字段保存项目配方；让上述场景在一份短构建脚本里可重复。通用 hook 接口等实际需求再定。
+|目标 |落点与条件 |验收
+|Windows
+|普通导入的私有 DLL 放在实际运行的内层 exe 旁。读取 PE 导入名和机器类型。已知系统 DLL 按系统库处理，延迟导入或运行时计算的库名标明检查边界。
+|从无私有 DLL 的 cwd、清空 PATH 调用模块内函数。分别检查目录包和单文件。静态 PE 校验仍检查最终可执行文件。新增的顶层 DLL 必须进入输出所有权清单。
+|Linux
+|共享库放在 `.luai/native/NAME`。按 ELF 架构、`DT_NEEDED`、SONAME 和实际选中的模块位置核对。模块自带的 RUNPATH 必须能从其位置到达该库，嵌套模块要用正确的 `$ORIGIN` 相对路径。
+|普通 C 模块及 FFI 模块分别调用私有库函数。去掉 `LD_LIBRARY_PATH` 后验证。逐个校验每条传递依赖边，主程序或父库的 RUNPATH 不会自动传给孙库。编译时的绝对路径或不可达 RUNPATH 指出依赖边及落点。见 https://man7.org/linux/man-pages/man8/ld.so.8.html[Linux 加载器规则]。
+|macOS、FreeBSD、Termux
+|macOS 依据 install name、`@loader_path`、`@rpath`。FreeBSD、Termux 依据其实际 ELF 加载器。保留现有各平台 Lua runtime 处理。
+|新私有库功能以对应原生 fixture 成功为支持依据。未验证的组合明确说明限制。旧模式继续使用原平台门禁。
 |===
 
-对照资料为 PyInstaller 的
-https://pyinstaller.org/en/stable/operating-mode.html[工作方式]、
-https://pyinstaller.org/en/stable/usage.html[收集与桌面选项]、
-https://pyinstaller.org/en/stable/runtime-information.html[运行时资源定位]及
-https://pyinstaller.org/en/stable/spec-files.html[构建配方]。
-https://pyinstaller.org/en/stable/hooks.html[Hooks] 中的包级收集和启动时执行代码是两个独立需求。
+按构建中明确提供的库核对可达性。已有外部系统依赖继续给出原有警告。指定文件缺失、确认的架构错误、同名异源或已证明不可达的私有声明使构建失败。
+对于检查器读不到的依赖使用“未检查”，不得标为已解决。首版不改第三方二进制的 RUNPATH，不全局修改 PATH 或动态加载器环境。
+完整依赖链以隔离目标上的函数调用验证。
+runtime 发现也要能访问声明的私有库。仅为跟踪子进程准备本次暂存目录及所需搜索环境，沿用原来的超时、退出码和来源核对。
+不得把库安装进构建机的解释器目录。目标程序的最终加载仍按上表验收。
 
-== 第一批：让常见项目可完整分发
+== 静态 C 模块与 Windows GUI
 
-资源文件::
-让用户指定源文件或目录及包内相对目标，保留子目录结构。提供一个能给 `io.open` 使用的资源路径入口，
-在目录包和解包单文件中均相对于实际资源目录解析，从其他工作目录启动也有效。
-采用磁盘路径的资源令 `auto` 选择解包，显式 `no-extract` 应说明具体冲突输入。
-复用现有快照、哈希、体积限额和目标路径冲突检查。验收用非 Lua 的模板、同目录图片以及空格路径。
+静态模块和内置声明（原 B1/B2）::
+`--static-module` 接受一个 `.c` 或目标静态归档 `.a/.lib`。多源项目先按自己的构建流程生成归档。
+编译 C 源需要所选运行时的完整头文件。预编译归档和现有纯 Lua 构建保留无头文件路径。拒绝导入库及错误的机器类型。
+启动器打开标准库后、运行应用前向 `package.preload[NAME]` 注册同一模块。点号和连字符遵循
+`src/cgen.lua` 的现有 ABI 符号查找顺序，使用真实试链接确定导出符号并记录。多个来源提供同一模块名时报错。
+`--builtin` 只声明已有提供者，不创建空模块。用例须实际调用其函数。一个静态归档的多个模块别名共享材料和哈希。
 
-隐藏模块::
-将显式模块名交给现有解析器，沿用项目搜索顺序、ABI、排除和依赖数量限制；发现模块后递归收集其字面依赖。
-多个入口共用去重和来源记录。保留 `--include PATH` 和 `-d manual` 的逐文件用法。
-先用 xref:AUDIT-1.8.5.adoc[插件漏收子依赖的实例]验收，再覆盖 `require("plugins." .. name)` 分派两个后端：
-在显式列出的该命名空间后端范围内收集，并在 trace 中标出由用户补全的调用。其他未声明的动态调用保留原诊断。
-验证两个后端各自运行成功，某个明确列出的模块缺失时在构建阶段指出模块名。
+链接与资源（原 B3/B4）::
+模块对象或归档先于它依赖的库，`link_libraries` 保留用户声明的链接顺序。MSVC 用匹配架构的工具及 `.res`，
+MinGW 用匹配前缀的 `windres` 产出 COFF 对象。相对资源引用按 `.rc` 所在目录解析。
+GUI 子系统覆盖分发用的外层和执行应用的内层，图标与版本可从外层读取，应用也可从内层读取自身资源。
+独立探测程序仍可从控制台报告结果。产物保持目标架构原有的 PE 子系统版本，静态 Windows 程序执行最终导入校验。
 
-私有动态库::
-复用源到目标的文件映射，额外标明该输入是动态库；C 模块、按名 FFI 绑定和系统 DLL 声明各自保留已有含义。
-从「一个 C 模块依赖一个应用自带库」做起。携带的库须放在目标平台加载器能找到的位置，
-例如 Linux fixture 使用相邻库和 `$ORIGIN`，Windows fixture 用正常 DLL 导入。
-在目标上移除构建机库路径后调用库函数、核对返回值。清单记录两份文件，缺失或架构不匹配要定位到具体库。
-这一步以显式收集为边界；全系统递归搜库和复制系统运行库暂缓。
+参数和错误（原 B9）::
+GUI 默认从宽命令行得到 UTF-8 的 `arg` 和入口 `...`，console 可显式开启。1.8.5 的解包器原样转交宽命令行。
+用原调用名作为 `arg[0]`，另取系统给出的实际路径定位内部文件。测试空串、引号、长参数、非系统代码页字符。
+GUI 有可写 stderr 时写入其间。无可写错误流的致命启动、Lua DLL 或入口错误才显示 `MessageBoxW`。
+资源文件路径和原生模块加载仍受目标运行时文件 API 约束，UTF-8 参数选项不扩大文件路径承诺。
 
-三项共用现有 CLI/API 校验、trace、分发清单和打包流程。用户只需为项目中实际存在的额外输入写声明。
-资源映射与动态库映射的语法须能直接表示 Windows 盘符路径。
+yaca 迁移::
+项目继续生成图标、构建匹配位数的 Lua 和含应用原生代码及所需第三方对象的静态库。
+用 `--static-module yaca.native=build/libyaca.a` 代替自写 `linit.c` 及应用取 preload 的垫片，
+用 `--windows-subsystem gui --windows-resource native/yaca.rc` 与有序链接库代替编译器包装脚本。
+应用直接 `require("yaca.native")`，读取标准参数。核对 32 位 GUI、图标、manifest、版本资源、模块返回值及免解包启动。
+构建机仍须有能加载 luai 辅助 DLL 的匹配位数解释器，以及与静态 Lua 兼容的 i686 工具链。
+免解包的最终导入表应仅含目标系统 DLL。MinGW 如需静态链接编译器运行库，在探测及最终链接中一并验证并记入配方。
+老系统运行结果独立记入审计。
++
+以下为迁移后的拟用命令。归档由项目先行生成，原有的目标工具链和干净静态 Lua 前缀由构建脚本选定。
++
+[source,bat]
+----
+luai -b src\main.lua --file-mode no-extract ^
+  --lua-prefix build\prefix --static-module yaca.native=build\libyaca.a ^
+  --windows-subsystem gui --windows-resource native\yaca.rc ^
+  --link-library ws2_32 --link-library ole32 --link-library uuid ^
+  -o build\yaca.exe
+----
 
-== 第二批：原生 Windows 应用
+== 模式、诊断与重链接
 
-保留原计划中 yaca 的使用场景和技术拆分。
-https://github.com/Water-Run/luainstaller/blob/555794220699bc67054b96e68c461220ae17d41b/dev/PLAN-1.8.5.adoc[原设计]提供基线代码位置、工具链细节与 fixture 草案。
+[cols="3,2,2,2",options="header"]
+|===
+|构建输入 |目录包 |单文件 `auto` |显式 `no-extract`
+|纯 Lua，或仅额外加入静态模块、PE 资源、链接参数 |直接运行 |匹配静态运行库时直接启动，否则解包 |要求静态运行库和合格的最终映像
+|Lua C 动态模块、显式 FFI 库或私有共享库 |放入可加载位置 |解包 |指出需要磁盘加载的具体输入
+|一个或多个实际数据文件 |放入资源目录 |解包 |指出需要磁盘路径的具体数据
+|===
+
+* `selectFileMode` 沿用 1.8.5 已有输入的选择原因，为数据和私有库增加原因。CLI 文本显示主因，API/JSON 可列出同时生效的约束。
+  对显式 `extract` 继续生成解包格式。PE 资源已在 exe 内，与运行时要用 `io.open` 的数据分开处理。
+* `analyze` 给出额外入口和文件清单，`trace` 标明请求者、来源、命中的搜索根及排除原因。
+  `compatibility` 说明目标工具链和平台限制，`bundle` 才给出实际加载位置、实际模式与最终校验。新结果字段为增量，
+  保留 1.8.5 的文本、JSON 外层及已有结构化错误类型和关键字段。
+* 分发清单升到 v3（原 B15），记录资源和私有库的逻辑来源、包内路径与 SHA-256，以及运行时身份、实际模式、静态模块名和符号、
+  链接库顺序、子系统、UTF-8 策略和资源材料。输入相同、工具链相同的两个检出应得到相同产物。宿主绝对路径只出现在本地诊断。
+* 重链接材料要包含实际参与链接的静态归档或对象、已编译资源、启动器和可重建 payload 的材料。
+  单个 C 源同时保留源码和为该目标生成的对象。依赖项目私有头文件时，可直接用对象重链接。
+  所选静态 Lua 运行库记录身份及哈希，按现有 RELINKING 流程提供匹配库。显式导出材料应足以重新链接，无需原始项目布局。
+  库的链接顺序有语义，输出可重复性靠固定顺序和快照，而不是对链接参数排序。
+* 在发现阶段为每个输入记录种类、逻辑来源、哈希、声明者及请求的名称或位置。平台布局确定后再写最终包内路径。
+  `manifest.distribution`、复制阶段、运行时模块表和 onefile 枚举共用这份计划。同一来源的多个别名去重。
+  按不同角色部署到两个真实位置时，清单逐个记录目标。显式共享库和静态模块文件也计入 `max_deps`，别名不重复计数。
+* 扩展 staging 清单和 `before_publish` 核验。资源目录在发布前复核文件集合和哈希。中途增加、删除、替换文件时保留旧产物。
+  分发清单 v3 与 `generated-output-v2` 的所有权标记用途不同。用真实 1.8.5 完整和手改目录分别测试原位升级及拒绝覆盖。
+  Windows 新增的顶层私有 DLL 使“旧构建用 A.dll，新构建换 B.dll”成为必要回归。用旧产物的受限角色、原清单及哈希验证所有权，
+  再按新布局提交，不把任意顶层 DLL 一概视为可覆盖。
+  同步 `docs/RELINKING.adoc`、`src/distribution_files.lua` 内嵌副本和中文说明。
+* 实施前清点读取清单的工具和公开 API 调用方，以一份真正的 v2 产物和一份 v3 产物做兼容测试。
+  保留原字段的含义，新增材料按角色读取，旧产物缺少 v3 字段时仍能导出它原有的材料。
+
+== 必须保住的失败行为
+
+[cols="2,4",options="header"]
+|===
+|输入或故障 |验收时观察
+|两个搜索根都含同名模块，或模块名被项目自己的 `require` 遮蔽 |静态和 runtime 对显式搜索根遵循同一顺序。trace 给出获选文件，旧的作用域测试继续通过。
+|只声明 `drivers.csv`，另有 `require("other." .. name)` |静态分析仍在第二处给出 `DynamicRequireError` 及正确位置。`pcall` 中可选的字面模块缺失仍可被应用处理。
+|资源超限、目录映射碰撞或输入在构建期间改变 |用限额错误、含双方路径的目标冲突或 `SourceChangedError` 解释具体原因。没有半成品替换上次输出。
+|私有库在开发机 PATH 上可见，却没有随包到达声明的位置 |产物检查和隔离运行均检查实际来源。机器上碰巧安装的同名库不能作为私有库验收依据。
+|静态模块符号缺失、归档位数不符或传入导入库 |在编译或试链接阶段给出模块名、文件和目标信息。显式免解包请求不能悄悄变成解包程序。
+|双击 GUI 程序失败，或在终端重定向同一错误 |无可用 stderr 时能看到可读错误消息。重定向时读回错误文本和非零退出码，测试不因对话框挂起。
+|===
+
+== 实施顺序和出版本的条件
 
 [cols="1,3,4",options="header"]
 |===
-|原编号 |交付 |验收
-|B3/B4 |控制台或 GUI 子系统；一个 `.rc` 输入承载图标、版本信息及清单；声明所需链接库。
-|用 MSVC 和 MinGW 检查最终可执行文件的 PE 子系统和资源；解包单文件也检查外层可执行文件。
-|B1/B2 |将用户提供的 C 源或静态库链接进启动器，按模块名注册到 `package.preload`；允许声明已由宿主提供的内置名。
-|静态模块名同时供扫描器和启动器使用。通过字面 `require` 调用其导出函数，在静态 Lua 下验证免解包。单独声明内置名时由应用提供实现。
-|B9 |GUI 程序使用 UTF-8 参数，在缺少可用标准错误流时显示致命错误；控制台可显式选择 UTF-8。
-|三个模式对照非系统代码页字符、引号、空串和 `arg[0]`。重定向时错误进入标准错误流。外层转交参数复用 1.8.5 的 B9a。
-|B15 |随产物保存静态模块、资源对象和重链接配方，按需扩展清单。
-|导出材料，在同工具链下重链接并比较产物。同步英文 RELINKING、内嵌副本及中文译文。
+|顺序 |主要改动位置 |本步结束时应该能做什么
+|1 |CLI 选项定义、`src/init.lua` 的归一化、discovery、manifest 与 bundler 共用材料记录 |先跑通旧用例和配方参数契约。两种 CLI、Lua API 的校验一致，1.8.5 项目的模块解析、错误和输出保护可回归。
+|2 |`analyzer.lua`、`discovery.lua`、`moon.lua`，再接入数据清单、`cgen.lua`/运行时与 onefile |模板和两个动态后端在不同 cwd 下工作，插件再依赖的模块也在包内。测试同名根、包展开、手工/运行时语义、配额、非 ASCII 限制及同一输入从两个 checkout 构建。
+|3 |`binary_info.lua`、`toolchain.lua`、`bundler.lua` 的私有库检测与部署 |Windows 与 Linux 上的 C 模块加一层私有库、再加一层传递依赖。测试同名冲突、错误架构、库缺失、FFI 绑定及带空格的重定位路径。
+|4 |toolchain 多输入链接、launcher、onefile 内外两层和清单 v3 配方 |MSVC x64 与 MinGW i686 读取实际 PE 资源，测试三个模式、宽参数、重定向、无控制台错误。用 yaca 及一个小 C 模块验证构建、启动和离线重链接。
+|5 |双语 README/指南、手册、文档契约、安装和发布矩阵 |五 ABI 的 Linux/Windows、原生 Linux x86、固定 LuaJIT 全部通过。新能力用所支持的原生组合验收。更新升级说明、独立安装、无 Lua 目标及下载字节验证。
 |===
 
-yaca 的验收是去掉自写 `linit.c`、链接包装脚本和应用自己读取宽命令行的绕行，使用公开参数构建带资源的
-32 位免解包 GUI 程序。MSVC x64 与 MinGW i686 各验对应产物。XP 等旧系统的运行结果单独记入审计。
-
-== 取舍与交付顺序
-
-. 先做资源定位与按名补模块，再用共享的文件映射接入私有库。每项先交付一个可执行的端到端样例。
-. 再完成 Windows GUI 与资源、静态模块、参数及重链接材料。基本用法持续用两种 CLI 测试，复杂配方用 Lua API 重建。
-. 在移走源码、清空 Lua 搜索路径并移除开发依赖后，从其他工作目录运行以上样例。目录、解包和免解包分别核对适用场景与错误。
-  发布提交执行 xref:PLAN.adoc[共同交付条件]；新增用户行为随实现同步双语指南、手册及文档契约。
-
-额外模块搜索目录目前可用 `LUA_PATH` / `LUA_CPATH` 表达；优先评估项目配方能否直接复用搜索模板。
-通用分析与运行时 hooks、包规则仓库、额外 spec 语言、macOS 应用签名及 universal2、UPX 和启动画面均留待后续取舍。
-原 o1/o2/o3 性能研究移出 1.9，待真实负载给出瓶颈后单独排期。
+测试优先复用 `packaging_paths`、`native_bundle`、`luajit_ffi`、`onefile_modes`、`entry_arguments`、
+`reproducible_artifacts`、`distribution_licenses`、`output_transaction`。新增端到端套件同时登记在双语 TESTING、两个矩阵脚本及对应 CI。
+独立运行清除 `LUA_PATH`、`LUA_CPATH`、各 ABI 对应变量及 `LUA_INIT*`，移走输入和开发库。Linux 用 `no_lua_target` 的无 Lua 环境复验，
+Windows 从与源码无关的目录启动并核对实载库。只有隔离运行通过，才将应用列为可分发用例。
+每一批以运行产物、读回模板、分别执行两个后端、调用真实库函数或重新链接的结果收尾。性能档位、通用 hooks、签名和多程序共享包留待后续用例驱动。
