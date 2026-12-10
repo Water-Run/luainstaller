@@ -3,7 +3,7 @@
 :sectanchors:
 
 2026-12-10。基线是已发布的 `v1.8.5`（`90387c7`）。这里记录选型依据，拟交付接口和验收条件见
-xref:PLAN-1.9.0.adoc[1.9.0 设计]。以下“新增”均指计划。
+xref:PLAN-1.9.0.adoc[1.9.0 设计]。本版选定模块与插件、数据资源、私有动态库三项。Windows 原生 GUI 仅保留前期调查记录。
 
 == 从应用出发
 
@@ -21,12 +21,12 @@ xref:PLAN-1.9.0.adoc[1.9.0 设计]。以下“新增”均指计划。
 |插件自己也会加载依赖。随包模板、初始数据库和用户正在修改的数据库有不同的生命周期。资源 API 只负责前两者的原始副本。见 xref:AUDIT-1.8.5.adoc[插件实例]及 xref:../test/savinglua/src/savinglua/store.lua[SQLite 用例]。
 |yaca
 |项目自己构建 32 位 Lua、原生 C 代码和 Mbed TLS，替换 Lua 的初始化文件，再用编译器包装脚本给链接步骤加资源和 GUI 参数。
-|保留应用特有的 C 库构建。让 luai 接受其静态库、注册模块、链接系统库，并把资源编进实际运行及对外分发的 exe。见 https://github.com/Water-Run/yaca/blob/678f9fe62c4003ccf2ad84d406226234af5d9e9a/tools/build.lua[构建脚本]和 https://github.com/Water-Run/yaca/blob/678f9fe62c4003ccf2ad84d406226234af5d9e9a/native/yaca.rc[资源文件]。
+|yaca 的构建说明了静态模块注册、GUI 链接和 PE 资源这一独立需求。该迁移不在 1.9 范围内。见 https://github.com/Water-Run/yaca/blob/678f9fe62c4003ccf2ad84d406226234af5d9e9a/tools/build.lua[构建脚本]和 https://github.com/Water-Run/yaca/blob/678f9fe62c4003ccf2ad84d406226234af5d9e9a/native/yaca.rc[资源文件]。
 |===
 
 == 用 1.8.5 和本机工具链验证假设
 
-以下探针在 Windows x64、官方 Lua 5.5.0 上使用临时项目。工具链试验用于选择实现路径，完整 yaca 迁移和跨平台产物运行留到实现验收。
+以下探针在 Windows x64、官方 Lua 5.5.0 上使用临时项目。私有库还需在各目标平台验收。GUI 资源实验只记录已观察到的工具链行为。
 
 [cols="2,4,4",options="header"]
 |===
@@ -39,7 +39,7 @@ xref:PLAN-1.9.0.adoc[1.9.0 设计]。以下“新增”均指计划。
 |未携带私有库时失败。放在 `.luai/native` 时仍失败，放到启动器旁边时得到 37。Windows 首版按加载名放到内层 exe 目录，并核对 PE 导入表。这一结果只覆盖本机的普通导入。见 https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-search-order[Windows DLL 查找规则]。
 |GUI 资源可以共用一种中间文件吗？
 |同一份含编号 17 的 `RCDATA` 和同一 C 入口。MSVC x64 用 `rc /fo gui.res gui.rc`，链接时带 `/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup`。MinGW i686 用 `windres -O coff -i gui.rc -o gui32.o`，再用 `gcc -mwindows` 链接。
-|两个 PE 的 Subsystem 均为 2，通过 Windows 资源 API 从两者读回相同的 6 字节。再在两个目录编译，MSVC 用 `/Brepro`、MinGW 用 `--no-insert-timestamp`，各自的资源对象和 exe 字节相同。本机 GNU 链接器直接使用 MSVC 的原始 `.res` 失败。按工具链保留实际参与链接的材料。图标、清单、版本资源仍需专门 fixture。见 https://sourceware.org/binutils/docs/binutils/windres.html[windres 格式说明]。
+|两个 PE 的 Subsystem 均为 2，通过 Windows 资源 API 从两者读回相同的 6 字节。再在两个目录编译，MSVC 用 `/Brepro`、MinGW 用 `--no-insert-timestamp`，各自的资源对象和 exe 字节相同。本机 GNU 链接器直接使用 MSVC 的原始 `.res` 失败。见 https://sourceware.org/binutils/docs/binutils/windres.html[windres 格式说明]。
 |手工补文件能否表达插件依赖？
 |入口通过别名调用 `require`，插件中有字面 `require("helper")`。用发布版 1.8.5 重跑：源码输出 `plugin-ok`，传入 `--include plugin.lua` 构建成功，再从源码树以外启动。
 |进入插件后才报缺 `helper`。按名声明应成为分析起点，现有手工列表的逐文件语义可继续服务于需要完全控制的项目。见 xref:AUDIT-1.8.5.adoc[原始复现]。
@@ -66,7 +66,7 @@ xref:PLAN-1.9.0.adoc[1.9.0 设计]。以下“新增”均指计划。
 |新增显式私有共享库和导入核对。保留 `--ffi-library`。任意外部工具、全机自动搜库或重写系统二进制另案评估。
 |图形程序、图标、版本、manifest、UAC
 |可检查目标位数及最终静态 PE 的系统 DLL。
-|Windows 用子系统与一个 `.rc` 覆盖这些资源。UAC 声明可写在应用自己的 manifest 里。启动画面、隐藏既有控制台和图标转换暂缓。
+|原生 Windows 应用构建不纳入 1.9，包括静态模块与链接库声明、GUI 子系统、PE 资源、UTF-8 参数接口和配套重链接扩展。Windows 私有 DLL 的收集和加载仍属第三项。
 |spec、分析 hooks、运行 hooks、包元数据
 |Lua API 已能保存可信的构建配方，入口脚本可初始化应用。LuaRocks 负责安装。
 |首版给出可运行的 `build.lua` 配方及 LuaRocks 树用法。可复用的包规则先用普通返回表的 Lua 模块。需要同一规则的多个真实项目出现后，再考虑自动发现 hooks 或读取 rock 元数据。
