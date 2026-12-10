@@ -7,7 +7,7 @@
 2026-12-09：1.8.4 已完成实现、审查修复、原生门禁、GitHub 与 LuaRocks 发布。发布标签 `v1.8.4` 指向
 `3483d34330708a7f35b1dc07e6f5bd9dd12efd0f`。上传通过 LuaRocks 上传 API 完成；
 空树与覆盖安装验收已用 LuaRocks 3.13.0 完成。
-下一版本为 xref:PLAN-1.8.5.adoc[1.8.5]。
+下一版本见 xref:AUDIT-1.8.5.adoc[1.8.5 审计]。
 
 == 来源与范围
 
