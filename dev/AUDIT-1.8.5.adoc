@@ -1,0 +1,55 @@
+= luainstaller 1.8.5 打包问题基线核查
+:sectanchors:
+
+2026-12-10 核查。发布标签 `v1.8.4`（`3483d34`）至检查时的 `5557942` 之间只有开发文档变更。
+以下结果来自 Windows x64、官方 Lua 5.5.0、仓库入口 `bin/luainstaller.lua`。构建和运行使用临时目录。
+结论针对修复前的行为。处置与待执行的回归见 xref:PLAN-1.8.5.adoc[1.8.5 计划]。
+
+== 能直接运行但无法正确打包的输入
+
+[cols="2,4,4",options="header"]
+|===
+|场景 |最小输入与对照 |1.8.4 的结果与定位
+
+|不同命名空间的 C 模块
+|用 MSVC x64 分别构建 `alpha/core.dll`、`beta/core.dll`，各自只导出 `luaopen_alpha_core`、`luaopen_beta_core`。
+入口依次 `require("alpha.core")`、`require("beta.core")`。普通 Lua 运行成功，静态分析也成功。
+|目录构建报 `DuplicateModuleError`，冲突位置为 `.luai/native/core.dll`。
+`src/manifest.lua` 的 `fileEntry` 为原生库取 basename；`src/bundler.lua` 的 `nativeDestinations` 及
+`src/cgen.lua` 的 `buildPayload` 也使用扁平文件名。
+
+|手工包含时项目目录的大小写
+|在普通 Windows 大小写不敏感目录中，以 `project/main.lua` 为入口，手工包含同一目录下的
+`PROJECT/pkg/part.lua`。入口调用 `require("pkg.part")`。在项目目录用 Lua 可加载该模块。
+|目录构建成功。清空 `LUA_PATH`、`LUA_CPATH` 并从项目以外运行，产物报 `module 'pkg.part' not found`。
+`src/path.lua` 的 `moduleNameFromLuaPath` 逐字节比对前缀，走到外部文件分支后只剩文件名。
+
+|搜索路径的一项直接指向文件
+|设置 `LUA_PATH` 为一个真实的 `fixed.lua` 的绝对路径。入口调用 `require("fixed_alias")`，
+文件返回字符串。普通 Lua 用该文件满足请求。
+|静态 `analyze` 报 `ModuleNotFoundError`。`src/analyzer.lua` 的 `buildSearchTemplates` 仅保留含 `?` 的项。
+代码对 C 搜索路径有同样的筛选；本次运行验证的是 Lua 文件。
+
+|Windows 解包单文件转交长参数（B9a）
+|同一入口打印 `#arg` 和 `select("#", ...)`。分别构建目录包和显式 `extract` 单文件，用进程 API 直接传入
+9,000 个单字符参数 `x`。原始命令行约 18,000 字符。
+|目录包输出两次 `9000`，退出码 0。单文件输出 `command line too long`，退出码 1。
+`src/onefile.lua` 的 `luai_run_inner` 会给每个参数补引号，先耗尽 32,768 字节缓冲区。
+这个用例用默认控制台接口即可验收原 B9a。
+|===
+
+== 一个归入 1.9 的收集缺口
+
+`main.lua` 把 `require` 赋给另一个变量，用它加载 `plugin`；`plugin.lua` 中有字面调用
+`require("helper")`。三个文件在同一目录。直接运行输出 `plugin-ok`。
+静态构建并显式传入 `--include plugin.lua` 也成功，但从项目以外清空 Lua 搜索路径运行，产物报
+`module 'helper' not found`。`src/discovery.lua` 先完成入口扫描，再由 `applyManualInputs` 加入文件。
+
+现有手工模式允许用户逐个列出文件；在其中主动遍历会改变已有项目的行为。
+xref:PLAN-1.9.0.adoc[1.9] 用显式模块名作为额外的扫描入口，验收这个插件及其子依赖。
+
+== 验证边界
+
+另用短输入将标准输入、标准输出和标准错误分别接到管道。目录包与解包单文件均读到 `hello`，两条输出分别正确，
+并将应用的退出码 23 返回给调用方。此项作为 B9a 的回归对照。
+本轮没有运行 Linux、LuaJIT 或旧版 Windows，也没有验证任何修复后的产物。

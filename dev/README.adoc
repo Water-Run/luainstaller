@@ -7,10 +7,9 @@ their history remains in Git. User guides are in xref:../README.adoc#documentati
 == Current work
 
 Version 1.8.4 (diagnostics and toolchain fixes) is published on GitHub and
-LuaRocks. Next is 1.8.5 (native Windows application builds),
-then runtime optimization in 1.9.0. The completed 1.8.4 plan has been removed;
-its findings, fixes and release evidence are in the audit. The completed 1.8.3
-plan has been removed; its findings, fixes and release evidence remain in the audit.
+LuaRocks. Version 1.8.5 focuses on fixing packaging failures in the existing
+workflows. The 1.9.0 plan covers common PyInstaller use cases for Lua
+applications. The audits below preserve the findings and release evidence.
 
 [cols="1,3",options="header"]
 |===
@@ -18,8 +17,9 @@ plan has been removed; its findings, fixes and release evidence remain in the au
 |xref:PLAN.adoc[Roadmap] |Release order and shared delivery gates
 |xref:AUDIT-1.8.3.adoc[1.8.3 audit record] |Findings, fixes, verification limits and release evidence
 |xref:AUDIT-1.8.4.adoc[1.8.4 audit record] |Review findings, fixes, verification and release evidence
-|xref:PLAN-1.8.5.adoc[1.8.5 plan — queued] |Native Windows applications on the v1.8.4 baseline: option table, static modules, GUI subsystem, resources, UTF-8 arguments, manifest v3
-|xref:PLAN-1.9.0.adoc[1.9.0 draft — queued] |o1/o2/o3 runtime optimization research
+|xref:AUDIT-1.8.5.adoc[1.8.5 baseline findings] |Packaging failures reproduced on v1.8.4 and a plugin collection gap
+|xref:PLAN-1.8.5.adoc[1.8.5 plan — awaiting qualification] |Native module filename collisions, manual module names, search paths and Windows onefile argument forwarding
+|xref:PLAN-1.9.0.adoc[1.9.0 plan — queued] |Application data, hidden modules, private libraries and native Windows applications
 |===
 
 Plans describe work to do. Audit records distinguish code inspection, reproduced
