@@ -10,7 +10,7 @@ File:
 Date:
     2026-06-27
 Updated:
-    2026-10-06
+    2026-12-10
 ]]
 
 local process = require("luainstaller.process")
@@ -283,11 +283,14 @@ end
 function M.moduleNameFromLuaPath(lua_path, entry)
     local source = M.normalize(M.absolute(lua_path))
     local entry_dir = M.dirname(M.absolute(entry or source))
-    local prefix = entry_dir == "/" and "/" or (entry_dir .. "/")
-    local relative
-    if source:sub(1, #prefix) == prefix then
-        relative = source:sub(#prefix + 1)
-    else
+    local relative = M.relativeWithin(source, entry_dir)
+    if relative and IS_WINDOWS then
+        local from_entry = M.join(entry_dir, relative)
+        if from_entry ~= source and not require("luainstaller.fs").sameFile(source, from_entry) then
+            relative = nil
+        end
+    end
+    if not relative then
         if source:match("/init%.lua$") then
             local package_name = M.basename(M.dirname(source))
             if package_name ~= "" and package_name ~= "." and package_name ~= "/" then

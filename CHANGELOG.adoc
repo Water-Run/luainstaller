@@ -7,6 +7,19 @@ truth for the exact contents of a published version.
 
 == Unreleased
 
+== 1.8.5 - 2026-12-10
+
+=== Changes
+
+* Directory and extracting single-file builds can package C modules such as
+  `socket.core` and `mime.core` when their libraries share a filename.
+* On Windows, `--include` preserves the module name when the same project
+  directory is spelled with different letter case.
+* Static discovery now follows entries in `LUA_PATH` and `LUA_CPATH` that
+  point directly to a file.
+* Windows extracting single-file programs forward the original command line.
+  Valid long argument lists and paths ending in backslashes reach the application.
+
 == 1.8.4 - 2026-12-09
 
 === Changes

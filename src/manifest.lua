@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-16
 Updated:
-    2026-12-09
+    2026-12-10
 ]]
 
 local fs = require("luainstaller.fs")
@@ -295,6 +295,59 @@ local function duplicateDestinationError(path, first_source, second_source)
     }
 end
 
+-- One shared library can export several modules. Only distinct libraries that
+-- claim the same flat filename need a qualified primary destination.
+function M.nativeAliasPath(name, library)
+    local nested = name:gsub("%.", "/")
+    if name:find("[/\\]") or not path.isSafeRelative(nested) then
+        return nil, {
+            ok = false,
+            error = {type = "InvalidOptionsError", module_name = name,
+                message = "Native module name is not a safe relative path: " .. name},
+        }
+    end
+    return nested .. (path.extension(library) or ".so")
+end
+
+local function qualifyNativeCollisions(entries, trace, ffi_libraries, target_os)
+    local first, collisions = {}, {}
+    for _, entry in ipairs(entries) do
+        local key = path.targetKey(entry.destination_path, target_os)
+        if first[key] and first[key] ~= entry.source_path then
+            collisions[key] = true
+        else
+            first[key] = entry.source_path
+        end
+    end
+    if not next(collisions) then return end
+
+    local names = {}
+    for _, item in ipairs(trace) do
+        if (item.selected_type == "native" or item.classification == "native")
+            and item.selected_path and type(item.requested) == "string" then
+            local source = absolutePath(item.selected_path)
+            if not names[source] or item.requested < names[source] then names[source] = item.requested end
+        end
+    end
+    -- FFI bindings and libraries with no module identity retain their flat
+    -- destination. Leave their entire group to the ordinary collision check.
+    for _, destination in pairs(ffi_libraries) do
+        collisions[path.targetKey(destination, target_os)] = nil
+    end
+    for _, entry in ipairs(entries) do
+        if not names[entry.source_path] then
+            collisions[path.targetKey(entry.destination_path, target_os)] = nil
+        end
+    end
+    for _, entry in ipairs(entries) do
+        if collisions[path.targetKey(entry.destination_path, target_os)] then
+            local relative, err = M.nativeAliasPath(names[entry.source_path], entry.source_path)
+            if not relative then return err end
+            entry.destination_path = ".luai/native/" .. relative
+        end
+    end
+end
+
 local function checkDuplicateDestinations(manifest, target_os)
     local seen = {}
     local groups = {
@@ -415,6 +468,10 @@ function M.build(opts)
     for name, filename in pairs(dependencies.ffi_libraries or {}) do
         manifest.ffi_libraries[name] = normalizePath(".luai/native/" .. basename(filename))
     end
+
+    local layout_err = qualifyNativeCollisions(manifest.modules.native, manifest.trace,
+        manifest.ffi_libraries, profile.target_os)
+    if layout_err then return layout_err end
 
     local duplicate = checkDuplicateDestinations(manifest, profile.target_os)
     if duplicate then

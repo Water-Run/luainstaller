@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-11
 Updated:
-    2026-10-20
+    2026-12-10
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -4214,9 +4214,6 @@ assert(result.ok, result.error and (result.error.message .. ": " .. tostring(res
     }, " "))
     assert(fileExists(captured), "extractor C source was not captured")
     local source = readFile(captured)
-    local windows_run = assert(source:match(
-        "(static int luai_append_quoted.-)#else\nstatic int luai_run_inner"
-    ), "Windows onefile execution branch is missing")
     assert(source:find("#define _DARWIN_C_SOURCE 1", 1, true),
         "extractor does not expose Darwin no-follow flags under strict C99")
     assert(source:find("#define _WIN32_WINNT 0x0501", 1, true),
@@ -4224,13 +4221,10 @@ assert(result.ok, result.error and (result.error.message .. ": " .. tostring(res
     assert(source:find("defined(__ANDROID__)", 1, true),
         "extractor has no Termux temporary-prefix fallback")
     assert(source:find('#define LUAI_INNER_EXE "\\', 1, true))
-    assert(source:find("luai_spawn(exe_path, cmd, FALSE, CREATE_SUSPENDED", 1, true))
+    assert(source:find("luai_spawn(exe_path, NULL, FALSE, CREATE_SUSPENDED", 1, true))
     assert(source:find("CreateProcessW(application, arguments", 1, true))
-    assert(windows_run:find(
-        "argc > 0 && argv[0] != NULL ? argv[0] : exe_path",
-        1,
-        true
-    ), "Windows onefile does not safely construct argv[0]")
+    assert(source:find("memcpy(arguments, GetCommandLineW()", 1, true),
+        "Windows onefile does not forward the original wide command line")
     assert(source:find("CreateJobObjectA", 1, true),
         "Windows onefile does not create a child-containment job")
     assert(source:find("JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE", 1, true),

@@ -74,7 +74,8 @@ Windows/MSVC 启动器从自身所在目录加载 Lua DLL。副本缺失时会�
 
 打包排在最前，但它不是封闭的：没有被打包的模块仍然可以在宿主机上找到。清空 `LUA_PATH` 和 `LUA_CPATH` 再测试，就能暴露这种情况。
 
-像 `socket.core` 这样的 C 模块会同时存储为 `.luai/native/core.so` 和 `.luai/native/socket/core.so`，因此两种查找方式都能找到它。
+`socket/core.so` 和 `mime/core.so` 这样的同名 C 模块在 `.luai/native/` 中各自保留模块路径。
+文件名唯一的模块也可以直接在该目录下找到。
 
 [#bundling-manifest]
 == 清单

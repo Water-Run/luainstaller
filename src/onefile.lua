@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-12-09
+    2026-12-10
 ]]
 
 local bundler = require("luainstaller.bundler")
@@ -409,14 +409,19 @@ static BOOL luai_spawn(const char *image, const char *command, BOOL inherit, DWO
     BOOL result;
     DWORD error;
     if (!application) return FALSE;
-    length = MultiByteToWideChar(CP_ACP, 0, command, -1, NULL, 0);
+    /* Forward the system command line verbatim to the inner launcher.
+     * Only our private watchdog command is constructed in the ANSI code page. */
+    length = command ? MultiByteToWideChar(CP_ACP, 0, command, -1, NULL, 0)
+                     : (int)wcslen(GetCommandLineW()) + 1;
     if (length <= 0 || length > 32767) {
         error = length > 32767 ? ERROR_FILENAME_EXCED_RANGE : GetLastError();
         free(application); SetLastError(error); return FALSE;
     }
     arguments = (wchar_t *)malloc((size_t)length * sizeof(wchar_t));
     if (!arguments) { free(application); SetLastError(ERROR_NOT_ENOUGH_MEMORY); return FALSE; }
-    if (!MultiByteToWideChar(CP_ACP, 0, command, -1, arguments, length)) {
+    if (!command) {
+        memcpy(arguments, GetCommandLineW(), (size_t)length * sizeof(wchar_t));
+    } else if (!MultiByteToWideChar(CP_ACP, 0, command, -1, arguments, length)) {
         error = GetLastError(); free(application); free(arguments); SetLastError(error); return FALSE;
     }
     result = CreateProcessW(application, arguments, NULL, NULL, inherit, flags,
@@ -1436,7 +1441,6 @@ cleanup:
 }
 
 static int luai_run_inner(const char *exe_path, int argc, char **argv) {
-    char cmd[32768] = "";
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION job_info;
@@ -1444,25 +1448,8 @@ static int luai_run_inner(const char *exe_path, int argc, char **argv) {
     DWORD exit_code = 1;
     DWORD job_error;
     int child_completed = 0;
-    int i;
-    if (luai_append_quoted(cmd, sizeof(cmd),
-                           argc > 0 && argv[0] != NULL ? argv[0] : exe_path) != 0) {
-        fprintf(stderr, "luainstaller-onefile: command line too long\n");
-        return 1;
-    }
-    for (i = 1; i < argc; ++i) {
-        size_t len = strlen(cmd);
-        if (len + 2 >= sizeof(cmd)) {
-            fprintf(stderr, "luainstaller-onefile: command line too long\n");
-            return 1;
-        }
-        cmd[len] = ' ';
-        cmd[len + 1] = '\0';
-        if (luai_append_quoted(cmd, sizeof(cmd), argv[i]) != 0) {
-            fprintf(stderr, "luainstaller-onefile: command line too long\n");
-            return 1;
-        }
-    }
+    (void)argc;
+    (void)argv;
     ZeroMemory(&si, sizeof(si));
     ZeroMemory(&pi, sizeof(pi));
     ZeroMemory(&job_info, sizeof(job_info));
@@ -1483,7 +1470,7 @@ static int luai_run_inner(const char *exe_path, int argc, char **argv) {
             return 1;
         }
     }
-    if (!luai_spawn(exe_path, cmd, FALSE, CREATE_SUSPENDED, &si, &pi)) {
+    if (!luai_spawn(exe_path, NULL, FALSE, CREATE_SUSPENDED, &si, &pi)) {
         fprintf(stderr, "luainstaller-onefile: cannot start inner launcher\n");
         CloseHandle(job);
         return 1;

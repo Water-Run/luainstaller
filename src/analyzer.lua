@@ -13,7 +13,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-10-15
+    2026-12-10
 ]]
 
 local fs = require("luainstaller.fs")
@@ -1523,7 +1523,7 @@ function ModuleResolver:buildSearchTemplates()
     if package.path then
         for raw_tpl in package.path:gmatch("[^;]+") do
             local tpl = raw_tpl:gsub("^%s+", ""):gsub("%s+$", ""):gsub("\\", "/")
-            if tpl ~= "" and tpl:find("%?") then
+            if tpl ~= "" then
                 addLua(tpl)
             end
         end
@@ -1546,7 +1546,7 @@ function ModuleResolver:buildSearchTemplates()
     if package.cpath then
         for raw_tpl in package.cpath:gmatch("[^;]+") do
             local tpl = raw_tpl:gsub("^%s+", ""):gsub("%s+$", ""):gsub("\\", "/")
-            if tpl ~= "" and tpl:find("%?") then
+            if tpl ~= "" then
                 addNative(tpl)
             end
         end

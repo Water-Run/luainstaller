@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-12-09
+    2026-12-10
 ]]
 
 local launcher = require("luainstaller.launcher")
@@ -1972,71 +1972,30 @@ local function validateModuleAliasOwners(lua_names, native_names)
     return addAliases("lua", lua_names) or addAliases("native", native_names)
 end
 
-local function nativeDestinations(native_path, module_names, native_dir, target_os)
-    local destinations = {}
-    local seen = {}
-    local function add(candidate)
-        candidate = normalizePath(candidate)
-        if not isWithin(candidate, native_dir) then
-            return makeError("InvalidOptionsError", "Native module destination escapes .luai/native", {
-                destination = candidate,
-                native_dir = native_dir,
-                module_names = module_names,
-            })
-        end
-        local prefix = normalizePath(native_dir) .. "/"
-        local relative = candidate:sub(#prefix + 1)
+local function nativeDestinations(library, module_names, primary, target_os)
+    local destinations, seen = {}, {}
+    local function add(relative)
         local valid, reason = validateTargetRelative(relative, target_os)
         if not valid then
             return makeError("InvalidOptionsError", "Invalid native target path: " .. tostring(relative), {
-                destination = candidate,
-                target_path = relative,
-                target_os = target_os,
-                reason = reason,
+                target_path = relative, target_os = target_os, reason = reason,
             })
         end
-        if not seen[candidate] then
-            seen[candidate] = true
-            destinations[#destinations + 1] = candidate
+        if not seen[relative] then
+            seen[relative] = true
+            destinations[#destinations + 1] = relative
         end
-        return nil
     end
-
-    local err = add(native_dir .. "/" .. basename(native_path))
-    if err then
-        return nil, err
-    end
+    local err = add(primary)
+    if err then return nil, err end
     local aliases = {}
-    if type(module_names) == "string" then
-        aliases[1] = module_names
-    elseif type(module_names) == "table" then
-        for module_name, enabled in pairs(module_names) do
-            if enabled then aliases[#aliases + 1] = module_name end
-        end
-        table.sort(aliases)
-    end
-    for _, module_name in ipairs(aliases) do
-        if type(module_name) ~= "string" or module_name == "" then
-            return nil, makeError("InvalidOptionsError", "Native module name must be a non-empty string", {
-                module_name = module_name,
-            })
-        end
-        if module_name:find("[/\\]", 1) then
-            return nil, makeError("InvalidOptionsError", "Native module name must not contain path separators", {
-                module_name = module_name,
-            })
-        end
-        local nested = module_name:gsub("%.", "/")
-        if not isSafeRelative(nested) then
-            return nil, makeError("InvalidOptionsError", "Native module name is not a safe relative path", {
-                module_name = module_name,
-            })
-        end
-        local ext = basename(native_path):match("(%.[^%.]+)$") or ".so"
-        err = add(native_dir .. "/" .. nested .. ext)
-        if err then
-            return nil, err
-        end
+    for name in pairs(module_names or {}) do aliases[#aliases + 1] = name end
+    table.sort(aliases)
+    for _, name in ipairs(aliases) do
+        local relative, alias_err = manifest_mod.nativeAliasPath(name, library)
+        if not relative then return nil, alias_err end
+        err = add(relative)
+        if err then return nil, err end
     end
     return destinations
 end
@@ -2232,11 +2191,35 @@ local function bundleOnedir(opts, lifecycle)
     if not source_hashes then
         return abandon(source_hash_err)
     end
+    local native_destinations, native_entries, alias_entries = {}, {}, {}
+    for _, entry in ipairs(manifest.modules.native or {}) do
+        local source = absolutePath(entry.source_path)
+        if not native_destinations[source] then
+            local primary = entry.destination_path and entry.destination_path:match("^%.luai/native/(.+)$")
+            local destinations, dest_err = nativeDestinations(source, native_names[source], primary, profile.target_os)
+            if not destinations then return abandon(dest_err) end
+            if profile.target_os ~= "windows" and native_toolchain.link_mode == "shared" and runtime_name
+                and targetKey(basename(source), profile.target_os) == targetKey(runtime_name, profile.target_os) then
+                return abandon(makeError("DuplicateModuleError", "Lua runtime destination collides with a native module", {
+                    source_path = source, destination_path = native_dir .. "/" .. runtime_name,
+                }))
+            end
+            native_destinations[source] = destinations
+            native_entries[#native_entries + 1] = entry
+            for index = 2, #destinations do
+                alias_entries[#alias_entries + 1] = {
+                    source_path = entry.source_path, source_id = entry.source_id,
+                    destination_path = ".luai/native/" .. destinations[index], content_hash = entry.content_hash,
+                }
+            end
+        end
+    end
     local generation_opts = {
         entry = entry,
         dependencies = dependencies,
         module_names = lua_names,
         native_module_names = native_names,
+        native_destinations = native_destinations,
         source_hashes = source_hashes,
         source_hash_algorithm = manifest.hash_algorithm,
         native_dir = ".luai/native",
@@ -2271,16 +2254,14 @@ local function bundleOnedir(opts, lifecycle)
                 source_path = canonical,
             }))
         end
-        local destinations, dest_err = nativeDestinations(
-            normalized,
-            native_names[canonical] or native_names[normalized],
-            native_dir,
-            profile.target_os
-        )
+        local destinations = native_destinations[canonical]
         if not destinations then
-            return abandon(dest_err)
+            return abandon(makeError("InvalidManifestError", "Manifest is missing a native destination", {
+                source_path = canonical,
+            }))
         end
-        for _, destination in ipairs(destinations) do
+        for _, relative in ipairs(destinations) do
+            local destination = normalizePath(native_dir .. "/" .. relative)
             local destination_key = targetKey(destination, profile.target_os)
             local owner = native_owners[destination_key]
             if owner and (owner.source ~= canonical or owner.path ~= destination) then
@@ -2326,32 +2307,10 @@ local function bundleOnedir(opts, lifecycle)
         end
     end
 
-    -- Record every staged native alias destination in the distribution
-    -- manifest, so the recorded module map matches the real artifact tree.
-    local native_alias_entries = {}
-    for _, entry in ipairs(manifest.modules.native or {}) do
-        local canonical = normalizePath(absolutePath(entry.source_path))
-        local destinations, dest_err = nativeDestinations(
-            entry.source_path,
-            native_names[canonical] or native_names[normalizePath(entry.source_path)],
-            ".luai/native",
-            profile.target_os
-        )
-        if not destinations then
-            return abandon(dest_err)
-        end
-        for index = 2, #destinations do
-            native_alias_entries[#native_alias_entries + 1] = {
-                source_path = entry.source_path,
-                source_id = entry.source_id,
-                destination_path = destinations[index],
-                content_hash = entry.content_hash,
-            }
-        end
+    for _, alias_entry in ipairs(alias_entries) do
+        native_entries[#native_entries + 1] = alias_entry
     end
-    for _, alias_entry in ipairs(native_alias_entries) do
-        manifest.modules.native[#manifest.modules.native + 1] = alias_entry
-    end
+    manifest.modules.native = native_entries
 
     local compile_ok, compile_output, compile_cmd = toolchain.compile(
         native_toolchain,

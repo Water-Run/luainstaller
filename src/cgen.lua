@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-16
 Updated:
-    2026-11-11
+    2026-12-10
 ]]
 
 local fs = require("luainstaller.fs")
@@ -251,6 +251,7 @@ function M.buildPayload(opts)
                 or opts.native_module_names[normalizePath(library)]
                 or opts.native_module_names[canonical])
         local filename = basename(library)
+        local destinations = opts.native_destinations and opts.native_destinations[canonical]
         local aliases = (not ffi_paths[canonical] or configured)
             and moduleAliases(configured, filename:gsub("%.[^%.]+$", ""), canonical) or {}
         for _, name in ipairs(aliases) do
@@ -262,7 +263,10 @@ function M.buildPayload(opts)
                     module_name = name,
                 })
             end
-            payload.native_modules[name] = { path = filename, source_path = canonical }
+            payload.native_modules[name] = {
+                path = destinations and destinations[1] or filename,
+                source_path = canonical,
+            }
         end
     end
     return payload

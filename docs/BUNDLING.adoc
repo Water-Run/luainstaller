@@ -83,8 +83,9 @@ The bundle comes first, but it isn't sealed: a module that wasn't packaged
 can still be found on the host. Test with `LUA_PATH` and `LUA_CPATH`
 cleared to catch that.
 
-A C module like `socket.core` is stored both as `.luai/native/core.so` and
-`.luai/native/socket/core.so`, so either lookup style finds it.
+C modules with the same filename, such as `socket/core.so` and `mime/core.so`,
+keep their separate module paths under `.luai/native/`. A module with a unique
+filename is also available directly in that folder.
 
 [#bundling-manifest]
 == The manifest
