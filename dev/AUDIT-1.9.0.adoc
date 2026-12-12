@@ -3,7 +3,7 @@
 :sectanchors:
 
 2026-12-10。基线是已发布的 `v1.8.5`（`90387c7`）。这里记录选型依据，拟交付接口和验收条件见
-xref:PLAN-1.9.0.adoc[1.9.0 设计]。以下“新增”均指计划。
+https://github.com/Water-Run/luainstaller/blob/v1.9.0/dev/PLAN-1.9.0.adoc[1.9.0 设计]。以下“新增”均指计划。
 
 == 从应用出发
 
@@ -99,3 +99,44 @@ https://pyinstaller.org/en/stable/feature-notes.html[外部库等专项能力]�
 https://pyinstaller.org/en/stable/advanced-topics.html[归档、二进制检查与可重复构建]、
 https://pyinstaller.org/en/stable/when-things-go-wrong.html[诊断]及
 https://pyinstaller.org/en/stable/common-issues-and-pitfalls.html[子进程与平台注意事项]。
+
+== 1.9.0 验收
+
+=== 应用分发
+
+* 在 Windows x64、Lua 5.5、MSVC 下，移走源目录和私有库后，两个动态后端在目录包和解包单文件中都能从别处运行，读取随包模板。运行时发现也读到了模板。未声明的另一命名空间仍在原行报 `DynamicRequireError`。
+* 在 Windows 11 上用 4096 个空文件测试默认限额。首次解包约 11.9 秒，外层进程峰值工作集 10,891,264 字节，5 毫秒采样的句柄峰值为 4211。4097 项报 `ResourceLimitExceededError`。构建中途分别新增、删除或替换资源，均返回 `SourceChangedError`，原输出不变。
+* 私有库夹具中，Lua C 模块调用父库，再调用叶库，得到 37。验证 Windows 顶层 DLL 替换、重定向标准错误、GUI 长参数和空参数。静态模块符号缺失、导入库、32 位归档交给 64 位编译器、系统 DLL 重名和数据目标冲突均拒绝。
+* 相同输入放在不同检出目录，MSVC 构建的 GUI 目录包主程序、解包及免解包单文件分别字节一致。检查了内外层图标、应用清单、版本资源，以及中文和非 BMP 参数。独立桌面上的无资源 GUI 夹具未接标准错误时，入口错误和缺失 Lua DLL 均显示对话框，关闭后退出码分别为 1 和 70。
+* 旧版本以 `v1.8.5` 的真实目录包验证。完整目录可重建，手改清单的目录拒绝覆盖。1.9 的载荷工具能分别重建 v2 和 v3 的免解包导出材料，载荷 ID 与导出目录名相同，两份程序均成功重链接并运行。
+
+=== yaca
+
+从候选归档解出打包器，在独立 yaca 项目副本中执行 `lua55 tools/build.lua preview`，使用 i686 MinGW、Lua 5.5.1、Mbed TLS 3.6.7，静态库分为原版 Lua 和 `libyaca.a`。通过公开参数注册 `yaca.native`，链接 `ws2_32`、`ole32`、`uuid`、`gdi32` 和 `comctl32`，使用项目的 `yaca.rc`。
+
+生成 PE32 GUI 5.1。项目的系统导入校验通过，另用系统资源 API 确认图标、应用清单和版本资源。Windows 11 上仅复制 exe，在无有效 `TEMP` 和 `TMP`、无 Lua 环境变量的独立目录运行，核心自测、主窗口、设置和确认对话框自测均通过。中文及非 BMP 目录和报告名保留。导出材料后核对 Lua 静态库哈希，再生载荷并从导出目录离线重链接，核心自测通过。样本 SHA-256 为 `210fa465d0f7abf3068350a17c7fb08472d8e87e0e962b1b61f8f852b38c8b04`。
+
+yaca 项目另行报告，使用较早提交 `cb1d689` 构建的样本在 Windows Server 2008 SP2 通过核心和界面测试。该实机记录仅作补充。没有用 PE 子系统版本推断 Windows XP 实机结果。
+
+=== 发布
+
+`v1.9.0` 指向 `e30b1a0a12072575c3b7ab558f5c435c4062001f`。https://github.com/Water-Run/luainstaller/actions/runs/48906171776[主 CI] 的 13 个作业、https://github.com/Water-Run/luainstaller/actions/runs/48906171867[固定 LuaJIT] 的 5 个作业全部通过。Windows Lua 5.1.5 首次因托管运行器失联中止，同一提交的第二次运行通过。
+从标签生成两个源码归档、rockspec 和源码 rock，与候选归档逐字节相同。发布后在空目录下载全部五个附件并通过 `sha256sum -c SHA256SUMS`。
+
+[cols="3,5",options="header"]
+|===
+|GitHub 附件 |SHA-256
+|`luainstaller-1.9.0-1.rockspec` |`07a3ad6423c610c696c09794499651cac9bc8b137c941db58a7b45b46fc78598`
+|`luainstaller-1.9.0-1.src.rock` |`5501b5e03fdffdfd87e3d93f2d4b9fa78083a1fb5f0f4bff64e296fe98588f44`
+|`luainstaller-1.9.0.tar.gz` |`823577aa3552d4891d498319e305d482fd5fdaa74135bb6aa04d4541ef584922`
+|`luainstaller-1.9.0.zip` |`20182f5a87bcc85f40d1c6bac179005f60e512a1beabb687fad31edde267f7c8`
+|`SHA256SUMS` |`9d77d063f827a2a585a6114c531df630bad4af779cae8f8df262bacd844f40a3`
+|===
+
+此前 16 个带源码 rock 的 GitHub 版本均可从 LuaRocks 下载，字节摘要一致。用含 1.8.5 和 1.9.0 的本地索引预演无版本号安装，空树和升级均选择 `1.9.0-1`。
+
+以重新下载的 rockspec 和源码 rock 执行 `luarocks upload` 时，CLI 报告缺少维护者 API key。两个 LuaRocks 公开下载均返回 HTTP 404。待上传后核对字节并复测公开索引的空树安装和旧版升级。
+
+=== Windows 构建补充调查
+
+yaca 的旧版构建曾报告无法删除已运行完的 Lua ABI 探针。在 1.9.0 的 Windows 夹具中，主动持有禁止删除的文件句柄会得到错误 32，构建报告探针清理失败。测试替身在首次删除失败后释放句柄，延迟 20 毫秒再试一次就能成功。持续占用时，六次尝试均失败。此实验没有确定旧版那次失败的根因，重试逻辑未随本版发布。

@@ -46,7 +46,7 @@
 `module 'helper' not found`。`src/discovery.lua` 先完成入口扫描，再由 `applyManualInputs` 加入文件。
 
 现有手工模式允许用户逐个列出文件；在其中主动遍历会改变已有项目的行为。
-xref:PLAN-1.9.0.adoc[1.9] 用显式模块名作为额外的扫描入口，验收这个插件及其子依赖。
+https://github.com/Water-Run/luainstaller/blob/v1.9.0/dev/PLAN-1.9.0.adoc[1.9] 用显式模块名作为额外的扫描入口，验收这个插件及其子依赖。
 
 == 验证边界
 

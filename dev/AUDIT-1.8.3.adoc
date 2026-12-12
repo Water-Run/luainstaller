@@ -20,7 +20,7 @@
 用户指定 Sol 首审与计划 → Terra 复查核实 → Astra 快速检查与最终确认 → Sol 实现。
 交接时 Sol 首审、Terra 复查与 Astra 最终确认已完成，等待切回 Sol 实现；完整顺序和停止条件见
 https://github.com/Water-Run/luainstaller/blob/v1.8.3/dev/PLAN-1.8.3.adoc#review-handoff[模型交接记录]。后续按最终确认的计划修复与验收，
-再进入 xref:PLAN-1.9.0.adoc[1.9.0]。
+再进入 https://github.com/Water-Run/luainstaller/blob/v1.9.0/dev/PLAN-1.9.0.adoc[1.9.0]。
 
 本记录区分代码观察、已复现缺陷和未核实项。交接时尚未完成全面质量审计、
 1.8.3 原生平台矩阵或发布验证，也尚无本轮产品修复。
