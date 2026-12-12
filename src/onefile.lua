@@ -674,7 +674,7 @@ static int luai_pin_absolute_chain(const char *path, struct luai_pinned_objects 
 }
 
 static int luai_pin_relative_parents(const char *bundle_dir, const char *relative,
-                                     struct luai_pinned_objects *pins) {
+                                     const char *previous, struct luai_pinned_objects *pins) {
     char current[4096];
     const char *cursor = relative;
     const char *component;
@@ -690,8 +690,12 @@ static int luai_pin_relative_parents(const char *bundle_dir, const char *relativ
         if (separator == component) return -1;
         if (luai_append_windows_component(current, sizeof(current), component,
                                           (size_t)(separator - component)) != 0) return -1;
-        if (luai_ensure_private_dir(current) != 0
-            || luai_open_pinned_directory(current, 1, pins) != 0) return -1;
+        /* All earlier pins remain open until the child exits. Check each
+         * component again, but avoid applying an inheritable ACL to every
+         * sibling for each new file in an already pinned directory. */
+        if (luai_ensure_private_dir(current) != 0) return -1;
+        if ((!previous || strncmp(relative, previous, (size_t)(separator - relative) + 1) != 0)
+            && luai_open_pinned_directory(current, 1, pins) != 0) return -1;
         cursor = separator + 1;
     }
 }
@@ -1115,7 +1119,7 @@ static int luai_write_relative_file(int root_fd, const char *full_path,
 
 #ifdef _WIN32
 static int luai_write_file(struct luai_pinned_objects *pins, const char *bundle_dir,
-                           const char *relative, const char *path,
+                           const char *relative, const char *previous, const char *path,
                            const unsigned char *data, size_t size, int executable) {
     char parent[4096];
     char temporary[4096];
@@ -1126,8 +1130,7 @@ static int luai_write_file(struct luai_pinned_objects *pins, const char *bundle_
     size_t offset = 0;
     (void)executable;
     if (luai_parent_dir(parent, sizeof(parent), path) != 0) return -1;
-    if (luai_pin_relative_parents(bundle_dir, relative, pins) != 0
-        || luai_open_pinned_directory(parent, 1, pins) != 0) return -1;
+    if (luai_pin_relative_parents(bundle_dir, relative, previous, pins) != 0) return -1;
     if (luai_remove_unsafe_existing(path) != 0) return -1;
     matches = luai_pin_matching_file(path, data, size, pins);
     if (matches != 0) return matches == 1 ? 0 : -1;
@@ -1307,7 +1310,8 @@ static int luai_extract_all(char *bundle_dir, size_t bundle_dir_size
             break;
         }
 #ifdef _WIN32
-        if (luai_write_file(pins, bundle_dir, luai_files[i].path, target,
+        if (luai_write_file(pins, bundle_dir, luai_files[i].path,
+                            i ? luai_files[i - 1].path : NULL, target,
                             luai_files[i].data, luai_files[i].size,
                             luai_files[i].executable) != 0) {
 #else
@@ -1686,17 +1690,14 @@ end
 
 local function noExtractSource(stage_dir, staged, limit)
     local material_dir = path.join(stage_dir, ".luai/build")
-    local launcher_path = path.join(material_dir, "launcher.c")
-    local content, read_error = readFile(launcher_path, limit)
-    if not content then return nil, read_error end
-    -- Keep the program and the optional material exporter in separate C
-    -- namespaces. Application bytes already reside in hexadecimal arrays.
-    content = content:gsub("%f[%w_]luai_", "luai_program_")
+    -- Avoid rewriting identifiers inside user-supplied module names.
     local glue = [[#if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
 #define _CRT_SECURE_NO_WARNINGS
 #endif
 #define main luai_materials_main
+#define luai_gui_error luai_materials_gui_error
 #include "materials-export.c"
+#undef luai_gui_error
 #undef main
 #define main luai_program_main
 #include "launcher.c"
@@ -1709,8 +1710,7 @@ int main(int argc, char **argv) {
 ]]
     local source_path = path.join(material_dir, "no-extract.c")
     local export_source = generateExtractorSource("application", staged.manifest)
-    local err = writeFile(launcher_path, content)
-        or writeFile(path.join(material_dir, "materials-export.c"), export_source)
+    local err = writeFile(path.join(material_dir, "materials-export.c"), export_source)
         or writeFile(source_path, glue)
         or writeFile(path.join(material_dir, "payload-files.lua"), "return {}\n")
     if err then return nil, err end
@@ -1766,7 +1766,10 @@ local function selectFileMode(opts, profile)
         lua=opts.lua, cc=opts.cc, cc_family=opts.cc_family, system_dlls=opts.system_dlls,
         lua_version=opts.manifest and opts.manifest.lua,
         require_static=true})
-    if static then return "no-extract", nil, static, "pure-lua-static" end
+    if static then
+        local native = #(opts.dependencies.static_modules or {}) > 0
+        return "no-extract", nil, static, native and "static-modules" or "pure-lua-static"
+    end
     if requested == "auto" then return "extract", nil, nil, "static-lua-unavailable" end
     return nil, makeError("StaticLuaUnavailableError",
         "No matching static Lua runtime; use extract mode or install a matching static Lua archive", {
@@ -1821,8 +1824,8 @@ local function bundleOnefile(opts, lifecycle)
 
     local staged = bundler.bundleOnedir({
         native_toolchain = static_toolchain,
-        -- Static resolution was already decided by selectFileMode.
-        static_fallback = false,
+        -- Extracting applications may still link a static-only Lua prefix.
+        static_fallback = selected_mode == "extract" and selection_reason ~= "static-lua-unavailable",
         entry = opts.entry,
         max_source_bytes = opts.max_source_bytes,
         max_bundle_bytes = opts.max_bundle_bytes,
@@ -1927,7 +1930,7 @@ local function bundleOnefile(opts, lifecycle)
                     static_toolchain.compiler_family == "msvc" and "advapi32.lib" or "-ladvapi32"
             end
             local compiled, compiler_output, command = toolchain.compile(static_toolchain, c_path,
-                staged_exe, {work_dir=build_dir, application=opts.manifest, libraries=opts.manifest.link_libraries,
+                staged_exe, {work_dir=build_dir, application=opts.manifest, libraries=opts.manifest and opts.manifest.link_libraries,
                     objects=require("luainstaller.native_build").objects(opts.manifest, stage_dir)})
             if not compiled then err = makeError("CompilationFailedError", "Cannot compile the non-extracting program", {
                 output=compiler_output, command=command,

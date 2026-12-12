@@ -169,6 +169,7 @@ local function distributionFileEntry(entry)
         symbol = entry.symbol,
         object_path = entry.object_path,
         object_hash = entry.object_hash,
+        private_imports = copyValue(entry.private_imports),
         source_id = entry.source_id,
         destination_path = entry.destination_path,
         content_hash = entry.content_hash,
@@ -182,6 +183,10 @@ local function sourceIdMap(manifest)
         manifest.modules.lua or {},
         manifest.modules.native or {},
         manifest.modules.external or {},
+        manifest.static_modules or {},
+        manifest.shared_libraries or {},
+        manifest.data or {},
+        {manifest.windows_resource},
     }
     for _, group in ipairs(groups) do
         for _, entry in ipairs(group) do

@@ -55,8 +55,10 @@ local function compileSource(config, row, input, object)
     end
     local project = path.dirname(row.source_path)
     if config.compiler_family == "msvc" then
-        return run(config, row, config.cc, {"/nologo", "/MT", "/c", "/I" .. dir, "/I" .. project,
-            "/Fo" .. object:gsub("/", "\\"), (input:gsub("/", "\\"))})
+        local args = {"/nologo", "/MT", "/c", "/I" .. dir, "/I" .. project,
+            "/Fo" .. object:gsub("/", "\\"), (input:gsub("/", "\\"))}
+        if config.supports_brepro then args[#args + 1] = "/Brepro" end
+        return run(config, row, config.cc, args)
     end
     return run(config, row, config.cc, {"-I" .. dir, "-I" .. project, "-c", input, "-o", object})
 end
@@ -91,6 +93,7 @@ local function prepareFile(config, root, row, base)
 end
 
 function M.objects(manifest, root, outer)
+    if not manifest then return {} end
     local files, seen = {}, {}
     if not outer then
         for _, row in ipairs(manifest.static_modules or {}) do

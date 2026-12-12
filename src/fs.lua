@@ -370,14 +370,11 @@ function M.setExecutable(path)
 end
 
 function M.listDirectory(root, remaining)
-    if M.pathType(root) ~= "directory" then return nil, "input is not a directory" end
-    local quoted = process.shellQuote(root)
-    local ok, output = process.output("find " .. quoted .. " ! -path " .. quoted .. " -prune -print0")
+    local ok, output = process.nativeOperation("children", {root, tostring(remaining + 1)})
     if not ok then return nil, output end
     local entries = {}
-    for absolute in output:gmatch("([^%z]+)%z") do
-        entries[#entries + 1] = {path=absolute:sub(#root + 2), type=M.pathType(absolute)}
-        if remaining and #entries > remaining then break end
+    for kind, name in output:gmatch("([^%z]+)%z([^%z]+)%z") do
+        entries[#entries + 1] = {path=name, type=kind}
     end
     table.sort(entries, function(a, b) return a.path < b.path end)
     return entries

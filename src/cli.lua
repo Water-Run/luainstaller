@@ -794,6 +794,16 @@ local function renderClassicVerboseTrace(result)
     end
 end
 
+local function renderApplicationInputs(deps)
+    for _, list in ipairs({deps.data or {}, deps.shared_libraries or {}, deps.static_modules or {},
+        {deps.windows_resource}}) do
+        for _, row in ipairs(list) do
+            present.write(string.format("%s[%s]: %s\n", row.kind, present.visible(row.name),
+                present.visible(row.source_path)))
+        end
+    end
+end
+
 local function renderClassicAnalyze(result, verbose)
     local deps = result.dependencies or { scripts = {}, libraries = {} }
     present.write("ok\n")
@@ -809,6 +819,7 @@ local function renderClassicAnalyze(result, verbose)
     if verbose then
         renderClassicVerboseTrace(result)
     end
+    renderApplicationInputs(deps)
 end
 
 local function renderClassicTrace(result)
@@ -897,6 +908,7 @@ local function renderModernAnalyze(ui, result, verbose)
     modernField(ui, "Native libraries", tostring(#deps.libraries))
     modernList(ui, "Scripts", deps.scripts)
     modernList(ui, "Libraries", deps.libraries)
+    renderApplicationInputs(deps)
     if verbose then
         present.write("\n" .. ui:paint("1", "Resolution trace") .. "\n")
         for i, item in ipairs(result.trace or {}) do

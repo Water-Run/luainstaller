@@ -59,8 +59,22 @@ assert(file:close())
     for index = 1, 40 do write("data/" .. index, "") end
     local opts = {entry=entry, modules={"drivers.*"}, search_dirs={vendor, path.join(project, "fallback")},
         data={{dest="templates", source=data}}, run_args={"csv"}, max_input_entries=44}
+    for _, command in ipairs({{"bin/luai.lua", "-a"}, {"bin/luainstaller.lua", "analyze"}}) do
+        local ran, output = process.outputCommand(harness.lua_command(), {
+            command[1], command[2], entry, "--search-dir=" .. vendor,
+            "--module", "drivers.*", "--add-data", "templates=" .. data,
+        })
+        assert(ran and output:find("templates/txt", 1, true), output)
+        local duplicate, reason = process.outputCommand(harness.lua_command(), {
+            command[1], command[2], entry, "--static-module", "a=file.c", "--static-module=a=other.c",
+        })
+        assert(not duplicate and reason:find("--static-module", 1, true), reason)
+    end
     local plan = success(api.trace(opts))
     assert(#plan.dependencies.scripts == 3 and #plan.dependencies.data == 41)
+    opts.modules = {"drivers.csv"}
+    assert(#success(api.analyze(opts)).dependencies.scripts == 2)
+    opts.modules = {"drivers.*"}
     opts.max_input_entries = 43
     assert(fails(api.analyze(opts), "ResourceLimitExceededError").limit == 43)
     opts.max_input_entries = 44

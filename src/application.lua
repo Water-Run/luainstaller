@@ -15,6 +15,7 @@ local fs = require("luainstaller.fs")
 local hash = require("luainstaller.hash")
 local path = require("luainstaller.path")
 local result = require("luainstaller.result")
+local lua_abi = require("luainstaller.lua_abi")
 local M = {}
 
 local function invalid(key, message)
@@ -73,8 +74,7 @@ function M.normalize(opts, target)
                 if not moduleName(name) or (ext ~= ".c" and ext ~= ".a" and ext ~= ".lib") then
                     return invalid(key, "requires a module name and .c, .a or .lib file")
                 end
-                if builtin[name] or require("luainstaller.lua_abi").isBuiltin(
-                    require("luainstaller.lua_abi").validateInfo(), name) then
+                if builtin[name] or lua_abi.isBuiltin(lua_abi.validateInfo(), name) then
                     return invalid(key, "conflicts with builtin " .. name)
                 end
             elseif not name:match("^[%w_][%w_.+%-]*$") or not path.validateTargetRelative(name, target) then
@@ -366,8 +366,18 @@ function M.inspectPrivate(manifest, config, root, warnings, bundled)
             return result.error("ToolchainError", "Private library name differs from SONAME: " .. soname,
                 {name=row.name, soname=soname, source_path=row.source_path})
         end
+        if imports then row.private_imports = {} end
         for _, edge in ipairs(imports or {}) do
             local provider = providers[key(path.basename(edge.name))]
+            if provider then
+                row.private_imports[#row.private_imports + 1] = provider.destination_path
+            elseif os_name == "windows" and not reserved(edge.name, os_name)
+                and key(edge.name) ~= key(config.runtime_name or "") then
+                warnings[#warnings + 1] = {type="NativeDependencyWarning", module=row.source_path,
+                    checked=true, message=row.name or row.destination_path, dependencies={{name=edge.name}}}
+                local warning = warnings[#warnings]
+                warning.message = warning.message .. " imports external DLL " .. edge.name
+            end
             if provider and os_name ~= "windows" and edge.path ~= path.join(root, provider.destination_path) then
                 return result.error("ToolchainError",
                     row.destination_path .. " cannot load " .. edge.name .. " from " .. provider.destination_path,

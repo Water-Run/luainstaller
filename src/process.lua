@@ -10,7 +10,7 @@ File:
 Date:
     2026-06-27
 Updated:
-    2026-10-13
+    2026-12-12
 ]]
 
 local M = {}
@@ -368,7 +368,9 @@ function M.nativeOperation(operation, arguments)
     if not binary then return false, err end
     local command_arguments = {operation}
     for _, value in ipairs(arguments or {}) do command_arguments[#command_arguments + 1] = value end
-    return M.outputCommand(binary, command_arguments, {}, {timeout_seconds=10, max_output_bytes=65536})
+    return M.outputCommand(binary, command_arguments, {}, {
+        timeout_seconds=10, max_output_bytes=operation == "children" and 16777216 or 65536,
+    })
 end
 
 function M.guardOutputParents(value, previous)

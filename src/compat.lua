@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-22
 Updated:
-    2026-12-09
+    2026-12-12
 ]]
 
 local platform = require("luainstaller.platform")
@@ -272,12 +272,22 @@ function M.diagnose(opts)
     }
     local warnings = {}
 
+    local dependencies = opts.dependencies or {}
+    if #(dependencies.data or {}) > 0 then
+        notes[#notes + 1] = "Bundled data needs a directory or an extracting single file"
+    end
+    if #(dependencies.static_modules or {}) > 0 then
+        notes[#notes + 1] = "Static modules need a matching archive or C source and Lua headers"
+    end
+    if #(dependencies.shared_libraries or {}) > 0 then
+        notes[#notes + 1] = "Test private library dependencies on a clean target"
+    end
     if library_count > 0 then
         warnings[#warnings + 1] = "native Lua C modules may require external shared libraries that are not automatically closed over"
     end
 
     if profile.target_os == "windows" then
-        notes[#notes + 1] = "Windows bundles require a same-architecture Lua DLL and compiler-runtime family"
+        notes[#notes + 1] = "Windows needs a matching compiler, runtime and resource compiler for .rc inputs"
     elseif profile.target_os == "macos" then
         notes[#notes + 1] = "macOS prefers static Lua and can use a matching dylib when verified"
     elseif profile.target_os == "android" then

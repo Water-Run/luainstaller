@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-12
 Updated:
-    2026-10-12
+    2026-12-12
 ]]
 
 return [====[
@@ -16,7 +16,7 @@ return [====[
  * Author: WaterRun
  * File: posix_host.c
  * Date: 2026-10-12
- * Updated: 2026-10-19
+ * Updated: 2026-12-12
  * Keep src/posix_host_source.lua synchronized with this file.
  */
 #ifdef __APPLE__
@@ -30,6 +30,7 @@ return [====[
 #include <sys/time.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <poll.h>
@@ -426,8 +427,35 @@ static int publish_file(const char *source, const char *destination)
     return 1;
 }
 
+static int children(const char *root, const char *limit)
+{
+    uint64_t remaining;
+    DIR *dir;
+    int fd, failed = 0;
+    if (!number(limit, &remaining)) return 1;
+    fd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return 1;
+    dir = fdopendir(fd);
+    if (!dir) { close(fd); return 1; }
+    while (remaining) {
+        struct dirent *entry;
+        struct stat info;
+        const char *kind;
+        errno = 0;
+        entry = readdir(dir);
+        if (!entry) { failed = errno != 0; break; }
+        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+        if (fstatat(fd, entry->d_name, &info, AT_SYMLINK_NOFOLLOW)) { failed = 1; break; }
+        kind = S_ISDIR(info.st_mode) ? "directory" : S_ISREG(info.st_mode) ? "file" : "other";
+        if (printf("%s%c%s%c", kind, 0, entry->d_name, 0) < 0) { failed = 1; break; }
+        --remaining;
+    }
+    return closedir(dir) || failed || fflush(stdout);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 4 && !strcmp(argv[1], "children")) return children(argv[2], argv[3]);
     if (argc == 4 && !strcmp(argv[1], "publish_file")) return publish_file(argv[2], argv[3]);
     if (argc > 1 && !strcmp(argv[1], "progress")) return progress(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "exec")) return supervise(argc, argv);

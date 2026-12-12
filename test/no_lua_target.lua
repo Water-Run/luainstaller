@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-06
 Updated:
-    2026-10-15
+    2026-12-12
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -42,10 +42,18 @@ int luaopen_native_probe(lua_State *L) { lua_pushliteral(L, "native-clean-ok"); 
     assert(compiled, compile_output)
     assert(fs.writeFile(path.join(source, "helper.lua"), "return 'pure-clean-ok'\n"))
     local entry = path.join(source, "main.lua")
+    local data = path.join(source, "template.txt")
+    assert(fs.writeFile(data, "template-ok"))
+    assert(fs.makeDirectory(path.join(source, "drivers")))
+    assert(fs.writeFile(path.join(source, "drivers/json.lua"), "return require('helper')"))
     local runtime_check = config.lua_version.kind == "luajit"
         and "assert(jit and require('jit.bc').line and require('ffi').abi)\n" or ""
     assert(fs.writeFile(entry, runtime_check .. [[
-assert(require('helper') == 'pure-clean-ok')
+local name = "json"
+assert(require("drivers." .. name) == 'pure-clean-ok')
+local template = assert(io.open(package.luai_resource_dir .. "/template.txt", "rb"))
+assert(template:read("*a") == "template-ok")
+assert(template:close())
 assert(require('native_probe') == 'native-clean-ok')
 assert(arg[1] == 'space value' and arg[2] == '' and arg[3] == "quote'value")
 local file = assert(io.open('/tmp/application-data', 'w'))
@@ -56,6 +64,7 @@ print('no-lua-target-ok ' .. _VERSION)
     for _, mode in ipairs({ "onedir", "onefile" }) do
         built[mode] = require("luainstaller").bundle({
             entry = entry, out = path.join(target, mode), mode = mode,
+            modules={"drivers.*"}, data={{source=data, dest="template.txt"}},
         })
         assert(built[mode].ok, built[mode].error and built[mode].error.message)
     end

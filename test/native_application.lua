@@ -72,9 +72,10 @@ print("widget ready")
         opts.windows_subsystem = "gui"
         opts.link_libraries = {"gdi32", "comctl32"}
     end
-    for _, mode in ipairs({"onedir", "onefile"}) do
-        opts.mode, opts.out = mode, path.join(root, "widget " .. mode)
-        if mode == "onefile" then opts.onefile_mode = "extract" end
+    for _, mode in ipairs({"onedir", "extract", "no-extract"}) do
+        opts.mode = mode == "onedir" and "onedir" or "onefile"
+        opts.out = path.join(root, "widget " .. mode)
+        opts.onefile_mode = mode ~= "onedir" and mode or nil
         local value = build(opts)
         local row = value.manifest.static_modules[1]
         assert(row.symbol == "luaopen_widget_part" and #row.object_hash == 64)
@@ -127,7 +128,24 @@ print("chain ready")
         opts.mode, opts.out = mode, path.join(root, "shared " .. mode)
         local value = build(opts)
         assert(#value.manifest.shared_libraries == 2)
+        assert(#value.manifest.shared_libraries[2].private_imports == 1)
+        assert(#value.manifest.modules.native[1].private_imports == 1)
         builds[#builds + 1] = {value.executable, {}, "chain ready"}
+    end
+    if config.lua_version.kind == "luajit" then
+        opts.entry = write("ffi.lua", [[
+local ffi = require("ffi")
+ffi.cdef("int answer(void);")
+assert(ffi.load("parent").answer() == 37)
+print("ffi ready")
+]])
+        opts.ffi_libraries = {parent=parent}
+        opts.shared_libraries = {["luai_leaf" .. ext]=leaf}
+        opts.discovery_mode = "runtime"
+        opts.out = path.join(root, "ffi application")
+        local ffi_build = build(opts)
+        builds[#builds + 1] = {ffi_build.executable, {}, "ffi ready"}
+        opts.ffi_libraries, opts.discovery_mode = nil, nil
     end
     if windows then
         opts.entry = write("empty.lua", "print('new')")

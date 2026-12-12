@@ -851,7 +851,11 @@ local function runtimePlan(opts, lifecycle)
         end
     end
     for _, row in ipairs(opts.application.shared_libraries) do
-        local dest = path.join(work_dir, row.name)
+        local libs = path.join(work_dir, "private")
+        local dest = path.join(libs, row.name)
+        if not fs.makeDirectory(libs) then
+            return nil, cleanupWorkDir(work_dir, makeError("FilesystemError", "Cannot create " .. libs))
+        end
         if not fs.copyFile(row.source_path, dest) or hash.sha256File(dest) ~= row.content_hash then
             return nil, cleanupWorkDir(work_dir, sourceChanged(row.source_path, row.content_hash))
         end
@@ -859,7 +863,7 @@ local function runtimePlan(opts, lifecycle)
         local key = windows and "PATH" or (require("luainstaller.platform").detectHost().os == "macos"
             and "DYLD_LIBRARY_PATH" or "LD_LIBRARY_PATH")
         local old = os.getenv(key)
-        environment[key] = work_dir .. (old and old ~= "" and ((windows and ";" or ":") .. old) or "")
+        environment[key] = libs .. (old and old ~= "" and ((windows and ";" or ":") .. old) or "")
     end
     local script_path = normalizePath(work_dir .. "/trace.lua")
     local output_path = normalizePath(work_dir .. "/trace.txt")
@@ -1145,10 +1149,27 @@ function M.plan(opts, config)
     if not planned then
         return nil, manual_err
     end
+    for _, item in ipairs(planned.trace) do
+        local provider = (opts.static_modules or {})[item.requested]
+        if provider and item.selected_path and item.reason ~= "excluded" then
+            return nil, makeError("DuplicateModuleError", "Conflicting providers for " .. item.requested, {
+                module_name=item.requested, first_source=provider, second_source=item.selected_path,
+            })
+        end
+    end
     planned.data = inputs.data
     planned.shared_libraries = inputs.shared_libraries
     planned.static_modules = inputs.static_modules
     planned.windows_resource = inputs.windows_resource
+    for _, rows in ipairs({inputs.data, inputs.shared_libraries, inputs.static_modules, {inputs.windows_resource}}) do
+        for _, row in ipairs(rows) do
+            planned.trace[#planned.trace + 1] = {
+                requested=row.name, classification=row.kind, selected_type=row.kind,
+                requiring_file=opts.entry, source_line=0, selected_path=row.source_path,
+                reason="declared-input", destination_path=row.destination_path, candidates={},
+            }
+        end
+    end
     planned.ffi_libraries = {}
     for name, filename in pairs(opts.ffi_libraries or {}) do
         planned.ffi_libraries[name] = filename

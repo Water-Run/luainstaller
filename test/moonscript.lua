@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-13
 Updated:
-    2026-10-13
+    2026-12-12
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -65,6 +65,19 @@ local called, failure = pcall(function()
     assert(manual_ran and manual_output == "external-moon\n", manual_output)
     local excluded = api.analyze({entry=manual_entry, discovery_mode="manual", include={external}, exclude={external}})
     assert(excluded.ok and #excluded.dependencies.scripts == 0, excluded.error and excluded.error.message)
+    assert(fs.makeDirectory(path.join(external_root, "drivers")))
+    local plugin = path.join(external_root, "drivers/csv.moon")
+    assert(fs.writeFile(plugin, 'return "csv"\n'))
+    for _, mode in ipairs({"static", "manual"}) do
+        local extra = api.analyze({entry=entry, search_dirs={external_root}, modules={"drivers.*"},
+            discovery_mode=mode})
+        assert(extra.ok, extra.error and extra.error.message)
+        local found = false
+        for _, filename in ipairs(extra.dependencies.scripts) do
+            if filename == plugin then found = true end
+        end
+        assert(found, "explicit MoonScript plugin missing")
+    end
     local ignored = path.join(root, "ignored.moon")
     assert(fs.writeFile(ignored, "this isn't valid MoonScript!\n"))
     local skipped = api.analyze({entry=entry, exclude={ignored}})

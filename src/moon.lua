@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-13
 Updated:
-    2026-10-19
+    2026-12-12
 ]]
 
 local fs = require("luainstaller.fs")
@@ -149,6 +149,15 @@ function M.prepare(opts)
         end
         local runtime = opts.depscan ~= false and opts.discovery_mode == "runtime"
         local manual = opts.depscan == false or opts.discovery_mode == "manual"
+        local function explicitModule(relative)
+            local name = relative:gsub("%.[^%.]+$", ""):gsub("/", ".")
+            for _, declared in ipairs(opts.modules or {}) do
+                if name == declared or name == declared .. ".init"
+                    or (declared:match("%.%*$") and (name == declared:sub(1, -3)
+                        or name:sub(1, #declared - 1) == declared:sub(1, -2))) then return true end
+            end
+            return false
+        end
         local function add(original, relative, external)
             original = path.absolute(original)
             if seen_original[original] then return end
@@ -184,20 +193,45 @@ function M.prepare(opts)
             end
         end
         add(original_entry, path.basename(original_entry))
-        for _, item in ipairs(items) do
-            local original = path.join(source_root, item.path)
-            local lower = item.path:lower()
-            local skipped = item.path:match("^%.git/") or item.path:match("^%.worktrees/")
-                or item.path:find("/.luai/", 1, true) or item.path:match("^%.luai/")
-                or path.isWithin(original, workspace)
-                or (opts.out and path.isWithin(original, path.absolute(opts.out)))
-                or (manual and not explicit_inputs[context.case_insensitive and original:lower() or original])
-            if not skipped and original ~= original_entry and item.type == "file"
-                and (lower:match("%.lua$") or lower:match("%.moon$") or lower:match("%.so[%.%d]*$")
-                    or lower:match("%.dll$") or lower:match("%.dylib$")) then
-                add(original, item.path)
-            elseif not skipped and item.type == "reparse" and (lower:match("%.moon$") or lower:match("%.lua$")) then
-                return failure("FilesystemError", "MoonScript preprocessing refuses linked source files", {source_path=original})
+        local search_dirs, roots = {}, {{base=source_root, items=items}}
+        for i, dir in ipairs(opts.search_dirs or {}) do
+            local relative = dir == source_root and "." or path.relativeWithin(dir, source_root)
+            if relative then
+                search_dirs[i] = path.join(lua_root, relative)
+            elseif fs.pathType(dir) == "directory" then
+                local entries, cause = fs.listTree(dir)
+                if not entries then return failure("FilesystemError", "Cannot scan " .. dir, {cause=cause}) end
+                local prefix = "search-" .. i
+                roots[#roots + 1] = {base=dir, prefix=prefix, items=entries}
+                search_dirs[i] = path.join(workspace, "external/" .. prefix)
+            else
+                search_dirs[i] = dir
+            end
+        end
+        for _, root in ipairs(roots) do
+            for _, item in ipairs(root.items) do
+                local original = path.join(root.base, item.path)
+                local lower = item.path:lower()
+                local explicit = explicitModule(item.path)
+                for _, dir in ipairs(opts.search_dirs or {}) do
+                    local relative = path.relativeWithin(original, dir)
+                    if relative and explicitModule(relative) then explicit = true end
+                end
+                local key = context.case_insensitive and original:lower() or original
+                if explicit then explicit_inputs[key] = true end
+                local skipped = item.path:match("^%.git/") or item.path:match("^%.worktrees/")
+                    or item.path:find("/.luai/", 1, true) or item.path:match("^%.luai/")
+                    or path.isWithin(original, workspace)
+                    or (opts.out and path.isWithin(original, path.absolute(opts.out)))
+                    or (manual and not explicit_inputs[key])
+                if not skipped and original ~= original_entry and item.type == "file"
+                    and (lower:match("%.lua$") or lower:match("%.moon$") or lower:match("%.so[%.%d]*$")
+                        or lower:match("%.dll$") or lower:match("%.dylib$")) then
+                    add(original, root.prefix and path.join(root.prefix, item.path) or item.path, root.prefix)
+                elseif not skipped and item.type == "reparse" and (lower:match("%.moon$") or lower:match("%.lua$")) then
+                    return failure("FilesystemError", "MoonScript preprocessing refuses linked source files",
+                        {source_path=original})
+                end
             end
         end
         for _, filename in ipairs(opts.include) do
@@ -277,7 +311,8 @@ function M.prepare(opts)
             -- modules still participate in ordinary static discovery; compile
             -- those lazily and leave unrelated excluded sources untouched.
             local analyzer = require("luainstaller.analyzer")
-            local resolver = analyzer.ModuleResolver.new(lua_root)
+            local resolver = analyzer.ModuleResolver.new(lua_root, {search_dirs=search_dirs,
+                builtins=opts.builtins, static_modules=opts.static_modules})
             local queue = {candidates[1].prepared}
             local queued = {[queue[1]]=true}
             local position = 1
@@ -320,6 +355,7 @@ function M.prepare(opts)
         for key, item in pairs(opts) do normalized[key] = item end
         normalized.entry = path.join(lua_root, path.basename(original_entry):gsub("%.[mM][oO][oO][nN]$", ".lua"))
         normalized.moon_detect = false
+        normalized.search_dirs = search_dirs
         normalized.include, normalized.exclude = {}, {}
         for _, filename in ipairs(opts.include) do
             local requested = path.absolute(filename)

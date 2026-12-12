@@ -189,7 +189,9 @@ end
 
 local function inventory(name, root, remaining)
     if not valid(root) then return nil, "tree path is invalid" end
-    local ok, output = host.call(name, root)
+    local ok, output
+    if remaining then ok, output = host.call(name, root, tostring(remaining + 1))
+    else ok, output = host.call(name, root) end
     if not ok then return nil, output end
     local entries, position = {}, 1
     while position <= #output do

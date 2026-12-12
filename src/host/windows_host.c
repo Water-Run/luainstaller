@@ -2,7 +2,7 @@
  * Author: WaterRun
  * File: windows_host.c
  * Date: 2026-10-06
- * Updated: 2026-12-09
+ * Updated: 2026-12-12
  * Keep src/windows_host_source.lua synchronized with this file.
  * Uses Windows XP APIs only; no Lua headers or import library are needed.
  */
@@ -686,7 +686,7 @@ static int private_directory(context *ctx, const wchar_t *parent, const wchar_t 
 }
 
 typedef struct tree_entry { wchar_t *path; DWORD attributes; } tree_entry;
-static int tree(context *ctx, const wchar_t *root, int remove_all, int recursive)
+static int tree(context *ctx, const wchar_t *root, int remove_all, int recursive, DWORD limit)
 {
     tree_entry *entries = NULL, *next;
     size_t count = 0, capacity = 0, index, offset;
@@ -731,6 +731,10 @@ static int tree(context *ctx, const wchar_t *root, int remove_all, int recursive
                 return fail(ctx, "refusing to remove a tree containing a reparse point");
             }
             ADD_ENTRY(child, found.dwFileAttributes);
+            if (limit && count > limit) {
+                SetLastError(ERROR_NO_MORE_FILES);
+                break;
+            }
         } while (FindNextFileW(search, &found));
         error = GetLastError();
         FindClose(search);
@@ -1685,9 +1689,13 @@ static int dispatch(context *ctx)
         if (equals(op, "link")) return CreateHardLinkW(other, path, NULL) ? 1 : win_fail(ctx, "create hard link");
         return CopyFileW(path, other, TRUE) ? 1 : win_fail(ctx, "copy file");
     }
-    if (equals(op, "list")) return tree(ctx, path, 0, 1);
-    if (equals(op, "children")) return tree(ctx, path, 0, 0);
-    if (equals(op, "remove_tree")) return tree(ctx, path, 1, 1);
+    if (equals(op, "list")) return tree(ctx, path, 0, 1, 0);
+    if (equals(op, "children")) {
+        value = 0;
+        if (ctx->count > 2 && !decimal(ctx, 2, &value)) return 0;
+        return tree(ctx, path, 0, 0, value);
+    }
+    if (equals(op, "remove_tree")) return tree(ctx, path, 1, 1, 0);
     if (equals(op, "remove")) {
         if (!parents(ctx, path, 0)) return 0;
         attributes = GetFileAttributesW(path);

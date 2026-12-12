@@ -8,7 +8,7 @@ File:
 Date:
     2026-11-11
 Updated:
-    2026-11-12
+    2026-12-12
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -38,6 +38,15 @@ for _, run in ipairs({runtime.run, embedded}) do
         assert(returned[returned.n] == false and returned[returned.n - 1] == nil)
         assert(arg == old_arg and #searchers == count, "entry state was not restored")
     end
+    local original_root = package.luai_resource_dir
+    package.luai_resource_dir = "host"
+    local resource_entry = {source="return package.luai_resource_dir"}
+    assert(run({entry=resource_entry, resource_dir="project"}) == "project")
+    assert(package.luai_resource_dir == "host")
+    assert(not pcall(run, {entry={source="error('resource')"}, resource_dir="failed"}))
+    assert(package.luai_resource_dir == "host")
+    assert(run({entry=resource_entry}) == nil and package.luai_resource_dir == "host")
+    package.luai_resource_dir = original_root
     local previous = {old=true}
     package.loaded.entry_arguments_module = previous
     local payload = {entry={path="main.lua", source=[[require('entry_arguments_module'); error('entry-test-error')]]},
