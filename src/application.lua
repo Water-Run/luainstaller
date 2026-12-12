@@ -374,9 +374,8 @@ function M.inspectPrivate(manifest, config, root, warnings, bundled)
             elseif os_name == "windows" and not reserved(edge.name, os_name)
                 and key(edge.name) ~= key(config.runtime_name or "") then
                 warnings[#warnings + 1] = {type="NativeDependencyWarning", module=row.source_path,
-                    checked=true, message=row.name or row.destination_path, dependencies={{name=edge.name}}}
-                local warning = warnings[#warnings]
-                warning.message = warning.message .. " imports external DLL " .. edge.name
+                    checked=true, dependencies={{name=edge.name}},
+                    message=(row.name or row.destination_path) .. " imports external DLL " .. edge.name}
             end
             if provider and os_name ~= "windows" and edge.path ~= path.join(root, provider.destination_path) then
                 return result.error("ToolchainError",

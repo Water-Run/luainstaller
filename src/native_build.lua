@@ -29,6 +29,7 @@ local function failure(row, config, message, output, command)
 end
 
 local function run(config, row, tool, args, cwd)
+    if cwd and not path.isAbsolute(tool) and tool:find("[/\\\\]") then tool = path.absolute(tool) end
     local ok, output = process.outputCommand(tool, args, config.environment,
         {working_directory=cwd, timeout_seconds=tonumber(os.getenv("LUAI_COMPILE_TIMEOUT")) or 120})
     if not ok then
@@ -57,10 +58,18 @@ local function compileSource(config, row, input, object)
     if config.compiler_family == "msvc" then
         local args = {"/nologo", "/MT", "/c", "/I" .. dir, "/I" .. project,
             "/Fo" .. object:gsub("/", "\\"), (input:gsub("/", "\\"))}
-        if config.supports_brepro then args[#args + 1] = "/Brepro" end
+        if config.supports_brepro then
+            -- /Brepro hashes the object name stored in CodeView. Map the
+            -- staging root before that hash is computed.
+            args[#args + 1] = "/Brepro"
+            args[#args + 1] = "/experimental:deterministic"
+            args[#args + 1] = "/pathmap:" .. path.dirname(object):gsub("/", "\\") .. "=."
+            args[#args + 1] = "/pathmap:" .. project:gsub("/", "\\") .. "=."
+        end
         return run(config, row, config.cc, args)
     end
-    return run(config, row, config.cc, {"-I" .. dir, "-I" .. project, "-c", input, "-o", object})
+    return run(config, row, config.cc, {"-I" .. dir, "-I" .. project, "-c", path.basename(input),
+        "-o", path.basename(object)}, path.dirname(object))
 end
 
 local function prepareFile(config, root, row, base)

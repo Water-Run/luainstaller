@@ -72,6 +72,7 @@ print("widget ready")
         opts.windows_subsystem = "gui"
         opts.link_libraries = {"gdi32", "comctl32"}
     end
+    local object_hash
     for _, mode in ipairs({"onedir", "extract", "no-extract"}) do
         opts.mode = mode == "onedir" and "onedir" or "onefile"
         opts.out = path.join(root, "widget " .. mode)
@@ -79,6 +80,10 @@ print("widget ready")
         local value = build(opts)
         local row = value.manifest.static_modules[1]
         assert(row.symbol == "luaopen_widget_part" and #row.object_hash == 64)
+        if object_hash then
+            assert(row.object_hash == object_hash, "static object changed between staging directories")
+        end
+        object_hash = row.object_hash
         if windows then
             local pe = assert(fs.readRange(value.executable, 60, 4))
             local a, b, c1, d = pe:byte(1, 4)
