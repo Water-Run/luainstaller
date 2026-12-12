@@ -145,7 +145,7 @@ Pure-Lua paths stay relative to the entry. Sources outside the tree use
 the stable logical ID `external/<sha256>/<basename>`. The serialized
 manifest contains `source_id` values and no build-host absolute paths.
 The in-memory build manifest retains physical paths for verification
-and diagnostics. Manifest v2 uses SHA-256. A mismatch raises
+and diagnostics. Manifest v3 uses SHA-256. A mismatch raises
 `SourceChangedError`.
 
 Runtime kind is independent of the Lua C ABI: LuaJIT uses `lua5.1` while

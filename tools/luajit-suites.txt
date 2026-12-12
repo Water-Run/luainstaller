@@ -21,6 +21,8 @@ logger_order
 source_normalization
 entry_arguments
 packaging_paths
+application_bundle
+native_application
 process_bounds
 process_working_directory
 onefile_modes

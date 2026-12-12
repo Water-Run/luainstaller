@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-11-11
+    2026-12-12
 ]]
 
 local analyzer = require("luainstaller.analyzer")
@@ -241,6 +241,12 @@ local function applyManualInputs(discovered, opts)
         return true
     end
 
+    for _, group in ipairs({opts.static_modules or {}, opts.shared_libraries or {}}) do
+        for _, filename in pairs(group) do
+            local added, count_err = countDependency(filename)
+            if not added then return nil, count_err end
+        end
+    end
     for _, filename in pairs(opts.ffi_libraries or {}) do
         local added, count_err = countDependency(filename)
         if not added then return nil, count_err end
@@ -251,6 +257,13 @@ local function applyManualInputs(discovered, opts)
     end
 
     for _, item in ipairs(discovered.trace or {}) do
+        if item.selected_path and isExcluded(item.selected_path, excludes) then
+            if item.declared_by then
+                return nil, makeError("InvalidOptionsError", "Excluded declared module " .. item.requested,
+                    {option="exclude", module_name=item.requested, source_path=item.selected_path})
+            end
+            item.reason = "excluded"
+        end
         trace[#trace + 1] = item
     end
 
@@ -343,8 +356,14 @@ local function applyManualInputs(discovered, opts)
     }
 end
 
-local function staticPlan(opts)
+local function staticPlan(opts, mode)
     local ok, result = pcall(analyzer.traceDependencies, opts.entry, {
+        search_dirs = opts.search_dirs,
+        builtins = opts.builtins,
+        static_modules = opts.static_modules,
+        roots = opts.application.roots,
+        roots_only = mode ~= "static",
+        manual = mode == "manual",
         max_dependencies = opts.max_deps or DEFAULT_MAX_DEPS,
         max_source_bytes = opts.max_source_bytes,
         max_bundle_bytes = opts.max_bundle_bytes,
@@ -377,7 +396,7 @@ local function finalizeSourceSnapshots(plan, opts, initial_source_hashes)
     end
 
     local verified = {}
-    local total_bytes = 0
+    local total_bytes = opts.application and opts.application.bytes or 0
     for _, source_path in ipairs(selected) do
         local canonical = normalizePath(absolutePath(source_path))
         if not verified[canonical] then
@@ -422,6 +441,15 @@ local function traceScript(entry, output_path, opts)
     local builtin_names = {}
     for _, name in ipairs(lua_abi.builtinNames()) do
         builtin_names[#builtin_names + 1] = string.format("%q", name)
+    end
+    for _, name in ipairs(opts.builtins or {}) do builtin_names[#builtin_names + 1] = string.format("%q", name) end
+    for name in pairs(opts.static_modules or {}) do builtin_names[#builtin_names + 1] = string.format("%q", name) end
+    local search, native = {}, {}
+    for _, dir in ipairs(opts.search_dirs or {}) do
+        search[#search + 1] = dir .. "/?.lua;" .. dir .. "/?/init.lua;"
+        for _, ext in ipairs(package.config:sub(1, 1) == "\\" and {".dll"} or {".so", ".dylib"}) do
+            native[#native + 1] = dir .. "/?" .. ext .. ";" .. dir .. "/?/init" .. ext .. ";"
+        end
     end
     local ffi_bindings = {}
     for name, filename in pairs(opts.ffi_libraries or {}) do
@@ -655,7 +683,8 @@ local function wrap_searchers()
         end
     end
 end
-package.path = entry_dir .. "/?.lua;" .. entry_dir .. "/?/init.lua;" .. package.path
+package.luai_resource_dir = %s
+package.path = entry_dir .. "/?.lua;" .. entry_dir .. "/?/init.lua;" .. %q .. package.path
 package.cpath = table.concat({
     entry_dir .. "/?.so",
     entry_dir .. "/?/init.so",
@@ -663,7 +692,7 @@ package.cpath = table.concat({
     entry_dir .. "/?/init.dylib",
     entry_dir .. "/?.dll",
     entry_dir .. "/?/init.dll",
-}, ";") .. ";" .. package.cpath
+}, ";") .. ";" .. %q .. package.cpath
 require = function(name)
     if builtin_loaded[name] and package.loaded[name] == builtin_loaded[name] then
         return original_require(name)
@@ -731,7 +760,8 @@ end
 ]], table.concat(builtin_names, ","), table.concat(ffi_bindings, ","),
         output_path, entry, entry_dir, opts.max_source_bytes or 8388608,
         opts.max_bundle_bytes or 134217728, opts.max_trace_bytes or 33554432,
-        (opts.max_deps or DEFAULT_MAX_DEPS) + 64)
+        (opts.max_deps or DEFAULT_MAX_DEPS) + 64,
+        opts.trace_data and string.format("%q", opts.trace_data) or "nil", table.concat(search), table.concat(native))
 end
 
 local function parseTraceOutput(path, opts)
@@ -811,6 +841,26 @@ local function runtimePlan(opts, lifecycle)
         return nil, work_err
     end
     lifecycle.work_dir = work_dir
+    local environment = {}
+    for _, row in ipairs(opts.application.data) do
+        opts.trace_data = path.join(work_dir, "data")
+        local dest = path.join(opts.trace_data, row.name)
+        if not fs.makeDirectory(path.dirname(dest)) or not fs.copyFile(row.source_path, dest)
+            or hash.sha256File(dest) ~= row.content_hash then
+            return nil, cleanupWorkDir(work_dir, sourceChanged(row.source_path, row.content_hash))
+        end
+    end
+    for _, row in ipairs(opts.application.shared_libraries) do
+        local dest = path.join(work_dir, row.name)
+        if not fs.copyFile(row.source_path, dest) or hash.sha256File(dest) ~= row.content_hash then
+            return nil, cleanupWorkDir(work_dir, sourceChanged(row.source_path, row.content_hash))
+        end
+        local windows = package.config:sub(1, 1) == "\\"
+        local key = windows and "PATH" or (require("luainstaller.platform").detectHost().os == "macos"
+            and "DYLD_LIBRARY_PATH" or "LD_LIBRARY_PATH")
+        local old = os.getenv(key)
+        environment[key] = work_dir .. (old and old ~= "" and ((windows and ";" or ":") .. old) or "")
+    end
     local script_path = normalizePath(work_dir .. "/trace.lua")
     local output_path = normalizePath(work_dir .. "/trace.txt")
     local err = writeFile(script_path, traceScript(opts.entry, output_path, opts))
@@ -825,7 +875,7 @@ local function runtimePlan(opts, lifecycle)
     local command = process.command(identity.path, args) or identity.path
 
     local timeout = opts.runtime_timeout or 30
-    local ok, output, status = process.outputCommand(identity.path, args, {}, {timeout_seconds=timeout})
+    local ok, output, status = process.outputCommand(identity.path, args, environment, {timeout_seconds=timeout})
     if not ok then
         local resource, limit = tostring(output):match("LUAINSTALLER_RESOURCE_LIMIT:([a-z%-]+):(%d+)")
         if resource then
@@ -864,7 +914,7 @@ local function runtimePlan(opts, lifecycle)
         return nil, cleanup_err
     end
 
-    local resolver = analyzer.ModuleResolver.new(dirname(absolutePath(opts.entry)))
+    local resolver = analyzer.ModuleResolver.new(dirname(absolutePath(opts.entry)), opts)
     local scripts = {}
     local libraries = {}
     local script_seen = {}
@@ -1033,6 +1083,12 @@ function M.plan(opts, config)
     end
     mode = mode or "static"
 
+    local application = require("luainstaller.application")
+    local resolver = analyzer.ModuleResolver.new(dirname(absolutePath(opts.entry)), opts)
+    local inputs, collect_error = application.collect(opts, resolver)
+    if not inputs then return nil, collect_error end
+    opts.application = inputs
+    opts.verify_inputs = function() return application.verify(opts, resolver, inputs) end
     local initial_source_hashes = config.initial_source_hashes
     if next(opts.ffi_libraries or {}) then
         local selected, names = {}, 0
@@ -1053,10 +1109,8 @@ function M.plan(opts, config)
 
     local raw
     local err
-    if mode == "static" then
-        raw, err = staticPlan(opts)
-    elseif mode == "manual" then
-        raw = { scripts = {}, libraries = {}, trace = {} }
+    if mode == "static" or mode == "manual" then
+        raw, err = staticPlan(opts, mode)
     elseif mode == "runtime" then
         local lifecycle = {}
         local called, runtime_result, runtime_error = pcall(runtimePlan, opts, lifecycle)
@@ -1073,12 +1127,28 @@ function M.plan(opts, config)
     if not raw then
         return nil, err
     end
+    if mode == "runtime" and #inputs.roots > 0 then
+        local extra, extra_error = staticPlan(opts, mode)
+        if not extra then return nil, extra_error end
+        for _, key in ipairs({"scripts", "libraries", "trace"}) do
+            for _, item in ipairs(extra[key]) do raw[key][#raw[key] + 1] = item end
+        end
+        for filename, digest in pairs(extra.source_hashes) do
+            local prior = raw.source_hashes[filename]
+            if prior and prior ~= digest then return nil, sourceChanged(filename, prior, digest) end
+            raw.source_hashes[filename] = digest
+        end
+    end
     raw.discovery = raw.discovery or { mode = mode }
 
     local planned, manual_err = applyManualInputs(raw, opts)
     if not planned then
         return nil, manual_err
     end
+    planned.data = inputs.data
+    planned.shared_libraries = inputs.shared_libraries
+    planned.static_modules = inputs.static_modules
+    planned.windows_resource = inputs.windows_resource
     planned.ffi_libraries = {}
     for name, filename in pairs(opts.ffi_libraries or {}) do
         planned.ffi_libraries[name] = filename

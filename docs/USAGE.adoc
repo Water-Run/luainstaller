@@ -74,8 +74,7 @@ to get `build/myapp/myapp`.
 
 Single-file mode defaults to `auto`. Use `--file-mode extract` to keep the
 self-extracting format, or `--file-mode no-extract` for direct startup.
-Direct startup needs pure Lua dependencies and a verified static Lua library;
-if either is missing, explicit `no-extract` reports an error.
+Direct startup needs a verified static Lua library. Statically linked modules and Windows resources can start directly. Data files and dynamic libraries need extraction.
 The build output reports the selected mode.
 
 [source,bash]
@@ -105,8 +104,8 @@ Reads your source and follows literal `require` calls such as
 `require("json")` or `pcall(require, "socket")`. It starts from the
 entry script's folder, then uses `package.path` and `package.cpath`.
 +
-A computed name like `require("drivers." .. name)` can't be followed and
-stops the build with `DynamicRequireError`.
+For `require("drivers." .. name)`, declare the drivers with `--module`.
+An unresolved computed name stops the build with `DynamicRequireError`.
 Use manual discovery with `--include`, or use runtime discovery.
 
 runtime::
@@ -135,6 +134,94 @@ luai -b app/main.lua -d manual \
 Paths given to `--include` keep their position relative to the entry
 script, so `require("db.sqlite")` still finds `app/db/sqlite.lua`.
 
+[#usage-application]
+== Plugins and data files
+
+Run this from the project root. It adds the drivers in `vendor/drivers/`,
+their dependencies and the files under `app/templates/`.
+
+[source,bash]
+----
+luai -b app/main.lua --file --search-dir vendor --module 'drivers.*' \
+  --add-data templates=app/templates -o build/report
+----
+
+One `--module drivers.csv` covers just that choice for
+`require("drivers." .. name)`. The quoted wildcard collects the first matching
+source package, including subdirectories. In manual mode list the dependencies
+too. Use `--search-dir` once per directory in search order, for example the Lua
+and C module directories of a LuaRocks tree.
+
+A directory mapping copies its contents. For a single file, include the
+filename in the destination. Read the files from `package.luai_resource_dir`.
+Relative filenames supplied by the user still refer to their working directory.
+
+[source,lua]
+----
+local root = package.luai_resource_dir
+    or debug.getinfo(1, "S").source:sub(2):match("^(.*)[/\\]") or "."
+local file = assert(io.open(root .. "/templates/report.txt", "rb"))
+local template = assert(file:read("*a"))
+assert(file:close())
+----
+
+For a repeatable build, save the options in `build.lua` and run `lua build.lua`.
+
+[source,lua]
+----
+local result = require("luainstaller").bundle({
+    entry = "app/main.lua", out = "build/report", mode = "onefile",
+    search_dirs = {"vendor"}, modules = {"drivers.*"},
+    data = {{dest = "templates", source = "app/templates"}},
+})
+if not result.ok then error(result.error.message) end
+print(result.executable)
+----
+
+`--max-input-entries N` (`max_input_entries`) limits files and directories
+visited across plugin packages and data directories. The default is 4096.
+Keep the build output outside those directories.
+
+[#usage-windows-app]
+== Windows desktop applications
+
+Use a matching interpreter, compiler and Lua library. Build a static archive
+for a multi-file C module. This example assumes a static Lua installation in
+`build\prefix` and a module that exports `luaopen_yaca_native`.
+
+[source,bat]
+----
+luai -b src\main.lua --file-mode no-extract --lua-prefix build\prefix ^
+  --static-module yaca.native=build\libyaca.a --windows-subsystem gui ^
+  --windows-resource native\yaca.rc --link-library ws2_32 ^
+  --link-library ole32 --link-library uuid -o build\yaca.exe
+----
+
+Call `require("yaca.native")` in Lua. For a single C source file, supply
+the matching Lua headers too. An import library for a DLL won't work as a
+static module. Use `--builtin NAME` only when your runtime provides that module.
+
+The `.rc` file can refer to icons, a manifest and version information relative
+to its own directory. MSVC uses `rc.exe` and MinGW uses `windres`. Both the
+outer executable and the extracted program carry the resources.
+
+GUI programs receive UTF-8 arguments in `arg` and `...`. A startup error goes
+to redirected standard error or a dialog when there's no writable stream.
+Console programs keep the system code page by default. Use
+`--windows-utf8-args` or `--no-windows-utf8-args` to override it.
+This setting doesn't change how Lua opens filenames.
+
+[cols="2,3",options="header"]
+|===
+|Command option |Lua API example
+|`--static-module NAME=FILE` |`static_modules = {["yaca.native"]="build/libyaca.a"}`
+|`--builtin NAME` |`builtins = {"host.ui"}`
+|`--link-library NAME` |`link_libraries = {"ws2_32","ole32","uuid"}` in link order
+|`--windows-subsystem MODE` |`windows_subsystem = "gui"` or `"console"`
+|`--windows-resource FILE` |`windows_resource = "native/yaca.rc"`
+|`--windows-utf8-args` |`windows_utf8_args = true`
+|===
+
 [#usage-native]
 == Native C modules
 
@@ -156,9 +243,12 @@ ls build/app/.luai/native/
 ldd build/app/app        # otool -L on macOS
 ----
 
-`luainstaller` copies each module file but not the system libraries it may
-depend on. If a module needs, say, `libssl`, that library has to be present
-on the target machine.
+Use `--shared-library NAME=FILE` for each private dependency, including
+libraries needed by another library. For example,
+`shared_libraries = {["codec.dll"]="vendor/codec.dll"}` puts `codec.dll`
+beside the running Windows executable. Linux uses `.luai/native/`. Each
+consumer needs a relative RUNPATH such as `$ORIGIN` that reaches the library.
+Test the functions you use on a clean target. System libraries still come from the target.
 
 [#usage-moonscript]
 == MoonScript input

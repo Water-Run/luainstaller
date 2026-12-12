@@ -62,6 +62,8 @@ LUA=${LUA:-lua}
 "$LUA" test/source_normalization.lua
 "$LUA" test/entry_arguments.lua
 "$LUA" test/packaging_paths.lua
+"$LUA" test/application_bundle.lua
+"$LUA" test/native_application.lua
 # POSIX benchmark driver
 "$LUA" test/benchmark_driver.lua
 "$LUA" test/source_download.lua
@@ -71,7 +73,7 @@ LUA=${LUA:-lua}
 "$LUA" test/distribution_licenses.lua
 "$LUA" test/reproducible_artifacts.lua
 "$LUA" test/smoke_all.lua
-luarocks lint luainstaller-1.8.5-1.rockspec
+luarocks lint luainstaller-1.9.0-1.rockspec
 # Linux: requires Docker, bubblewrap or unprivileged user/mount namespaces
 "$LUA" test/no_lua_target.lua
 ----
@@ -198,6 +200,12 @@ x86_64 生成 C 代码和 PE 审计
 |`test/entry_arguments.lua`
 |对照直接运行的 Lua，检查入口可变参数与 `arg`、运行时发现、模块加载参数、状态恢复
 及三种产物路径
+
+|`test/application_bundle.lua`
+|插件入口、数据映射、限额和源码树外运行
+
+|`test/native_application.lua`
+|静态 C 模块、Windows GUI 资源和两级私有库
 
 |`test/packaging_paths.lua`
 |不同模块的同名原生库、指向文件的搜索项、Windows 手工包含与单文件参数转交
@@ -540,9 +548,9 @@ Windows 还在所选 LuaJIT 运行时下运行 `test/windows_native.lua`。
 继续提供上一版。
 
 . 给确认过的提交打标签。rockspec 的 `source.tag` 就是这个标签。
-. 用该标签发布 GitHub Release，并附上 `luainstaller-1.8.5.tar.gz`、
-  `luainstaller-1.8.5.zip`、`luainstaller-1.8.5-1.rockspec`、
-  `luainstaller-1.8.5-1.src.rock` 和 `SHA256SUMS`。
+. 用该标签发布 GitHub Release，并附上 `luainstaller-1.9.0.tar.gz`、
+  `luainstaller-1.9.0.zip`、`luainstaller-1.9.0-1.rockspec`、
+  `luainstaller-1.9.0-1.src.rock` 和 `SHA256SUMS`。
 . 把这五个文件下载到一个空目录，执行 `sha256sum -c SHA256SUMS`。
 . 上传刚下载的 rockspec 和 `.src.rock`。第二个参数就是 Release 里的文件，
   仓库保存的是这个文件的字节：
@@ -550,7 +558,7 @@ Windows 还在所选 LuaJIT 运行时下运行 `test/windows_native.lua`。
 +
 [source,bash]
 ----
-luarocks upload luainstaller-1.8.5-1.rockspec luainstaller-1.8.5-1.src.rock
+luarocks upload luainstaller-1.9.0-1.rockspec luainstaller-1.9.0-1.src.rock
 ----
 +
 用保存了 API key 的维护者账号执行。key 不要进入仓库，也不要出现在
@@ -563,14 +571,14 @@ luarocks upload luainstaller-1.8.5-1.rockspec luainstaller-1.8.5-1.src.rock
 [source,bash]
 ----
 lua -e 'package.preload["ltn12"]=function() error("use curl", 0) end' \
-  "$(command -v luarocks)" upload luainstaller-1.8.5-1.rockspec luainstaller-1.8.5-1.src.rock
+  "$(command -v luarocks)" upload luainstaller-1.9.0-1.rockspec luainstaller-1.9.0-1.src.rock
 ----
 
-. `https://luarocks.org/luainstaller-1.8.5-1.src.rock` 和
-  `https://luarocks.org/luainstaller-1.8.5-1.rockspec` 都能下载，
+. `https://luarocks.org/luainstaller-1.9.0-1.src.rock` 和
+  `https://luarocks.org/luainstaller-1.9.0-1.rockspec` 都能下载，
   并且字节与 GitHub Release 的文件一致。
-. 先向空树做无版本号安装，再覆盖上一版安装。两次都选中 1.8.5。
-  `luai -v` 输出 `luai 1.8.5`，`luainstaller version` 也输出这一版。
+. 先向空树做无版本号安装，再覆盖上一版安装。两次都选中 1.9.0。
+  `luai -v` 输出 `luai 1.9.0`，`luainstaller version` 也输出这一版。
   然后删除空树。
 . 更早的 Git 标签如果已经有 GitHub rock，而 luarocks.org 还没有，
   用同样的步骤上传。

@@ -59,7 +59,7 @@ xref:docs/INSTALL.adoc[Installing without LuaRocks].
 
 .What you need to build executables
 ****
-NOTE: Lua headers aren't needed to build executables.
+NOTE: Lua headers aren't needed for ordinary builds. Supply them when compiling a C source with `--static-module`.
 
 On Windows, use your compiler's command prompt for installation and packaging.
 PowerShell isn't required.
@@ -115,8 +115,10 @@ modules from your own machine.
 luai -b --file app/main.lua -o build/app-onefile
 ----
 +
-Single-file builds default to direct startup for pure Lua with a verified static
-Lua library. Other builds unpack to a temporary folder and start from there.
+Single-file programs can start directly with static Lua and statically linked
+modules. Data files and dynamic libraries use extraction.
+See xref:docs/USAGE.adoc#usage-application[plugins and data files] and
+xref:docs/USAGE.adoc#usage-windows-app[Windows desktop applications].
 
 IMPORTANT: If the single file misbehaves, go back to the directory bundle.
 It shows exactly what was packaged, so problems are much easier to find.

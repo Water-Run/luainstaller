@@ -215,7 +215,8 @@ function Initialize-Msvc {
     # LuaRocks selects its Windows/MSVC backend from VCINSTALLDIR. Merely
     # placing cl.exe on PATH leaves its default backend set to GCC.
     $env:VCINSTALLDIR = Join-Path $installation 'VC'
-    $env:PATH = "$binary;$env:SystemRoot\System32;$env:SystemRoot"
+    $sdkBin = Join-Path $sdkRoot "bin\$sdkVersion\x64"
+    $env:PATH = "$binary;$sdkBin;$env:SystemRoot\System32;$env:SystemRoot"
     $env:INCLUDE = @(
         (Join-Path $tools 'include'),
         (Join-Path $sdkRoot "Include\$sdkVersion\ucrt"),
@@ -426,13 +427,14 @@ function Run-Version([hashtable]$Spec, [hashtable]$Msvc, [string]$LuaRocks) {
         'luarocks_install.lua','standalone_install.lua','native_bundle.lua','onefile_compile_native.lua','native_onefile.lua',
         'onefile_lifecycle.lua','output_transaction.lua','lock_identity.lua',
         'build_cleanup.lua','process_bounds.lua','process_working_directory.lua','resource_bounds.lua','output_parents.lua',
-        'dependency_limits.lua','source_normalization.lua','entry_arguments.lua','packaging_paths.lua','logger_order.lua',
+        'dependency_limits.lua','source_normalization.lua','entry_arguments.lua','packaging_paths.lua',
+        'application_bundle.lua','native_application.lua','logger_order.lua',
         'distribution_licenses.lua','reproducible_artifacts.lua','static_windows_image.lua','arch_checks.lua','moonscript.lua',
         'moon_boundaries.lua','moon_case_aliases.lua','moon_compiler_bounds.lua','moon_failure_cleanup.lua',
         'moon_interruption.lua','moon_reproducibility.lua','onefile_modes.lua')) {
         Invoke-Native $lua @((Join-Path 'test' $test))
     }
-    Invoke-Native $LuaRocks @('lint','luainstaller-1.8.5-1.rockspec')
+    Invoke-Native $LuaRocks @('lint','luainstaller-1.9.0-1.rockspec')
     "PASS host=$HostLabel lua=$version abi=Lua $abi"
 }
 

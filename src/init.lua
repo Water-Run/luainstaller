@@ -10,7 +10,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-12-10
+    2026-12-12
 ]]
 
 
@@ -45,7 +45,7 @@ local moon_contexts = setmetatable({}, {__mode="k"})
 
 --@description: Semantic version string of the package
 --@const: VERSION
-M.VERSION = "1.8.5"
+M.VERSION = "1.9.0"
 
 --@description: Package author name
 --@const: AUTHOR
@@ -260,6 +260,17 @@ local function validateLauncherProfile(opts)
 end
 
 local ALLOWED_OPTIONS = {
+    modules = true,
+    search_dirs = true,
+    builtins = true,
+    static_modules = true,
+    link_libraries = true,
+    windows_subsystem = true,
+    windows_resource = true,
+    windows_utf8_args = true,
+    shared_libraries = true,
+    data = true,
+    max_input_entries = true,
     action = true,
     cc = true,
     cc_family = true,
@@ -404,6 +415,13 @@ local function normalizeOptions(opts)
     if normalized.target_arch == "" then
         normalized.target_arch = nil
     end
+    for _, key in ipairs({"modules", "search_dirs", "builtins", "link_libraries"}) do
+        local list, list_error = normalizeSequenceOption(opts, key)
+        if not list then return nil, list_error end
+        normalized[key] = list
+    end
+    local app_error = require("luainstaller.application").normalize(normalized, targetOs(normalized))
+    if app_error then return nil, app_error end
     normalized.include = include
     normalized.system_dlls = system_dlls
     normalized.ffi_libraries = {}
@@ -431,6 +449,7 @@ local function normalizeOptions(opts)
         return nil, invalidOption("onefile_mode", "onefile_mode must be auto, extract or no-extract")
     end
     for _, budget in ipairs({
+        {"max_input_entries", "LUAI_MAX_INPUT_ENTRIES", 4096},
         {"max_source_bytes", "LUAI_MAX_SOURCE_BYTES", 8388608},
         {"max_bundle_bytes", "LUAI_MAX_BUNDLE_BYTES", 134217728},
         {"max_trace_bytes", "LUAI_MAX_TRACE_BYTES", 33554432},
@@ -649,6 +668,7 @@ function M.bundle(opts)
     local normalized = context.options
 
     local built_manifest = manifest.build({
+        application = normalized.application,
         entry = normalized.entry,
         mode = normalized.mode,
         out = normalized.out,
@@ -685,9 +705,14 @@ function M.bundle(opts)
         trace = context.trace,
         manifest = built_manifest.manifest,
     }
+    bundle_opts.before_publish = normalized.verify_inputs
     local moon_context = moon_contexts[normalized]
     if moon_context then
-        bundle_opts.before_publish = moon_context.verify
+        bundle_opts.before_publish = function()
+            local verified = normalized.verify_inputs()
+            if not verified.ok then return verified end
+            return moon_context.verify()
+        end
         bundle_opts.additional_distribution_files = {}
         local used = {[moon_context.preparedPath(normalized.entry)]=true}
         for _, filename in ipairs(context.dependencies.scripts or {}) do

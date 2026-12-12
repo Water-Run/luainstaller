@@ -92,6 +92,8 @@ filename is also available directly in that folder.
 
 `.luai/manifest.lua` is a plain Lua table. It records the entry script,
 Lua version, platform, every module, and a SHA-256 of each file.
+Manifest v3 also records the selected file mode, static link inputs,
+Windows settings and the destinations of data files and private libraries.
 
 Files are identified by a `source_id` relative to the entry script. A file
 from outside that folder becomes `external/<sha256>/<name>`.
@@ -118,8 +120,7 @@ end. If the build fails, the previous bundle is put back.
 [#bundling-onefile]
 == The single file
 
-Single-file mode defaults to `auto`. Pure Lua with a verified static Lua
-library starts directly from one executable. Dynamic Lua or C modules select
+Single-file mode defaults to `auto`. With static Lua, scripts and statically linked modules can start directly. Data files and dynamic libraries select
 the self-extracting format. `--file-mode` chooses `auto`, `extract` or `no-extract`.
 
 In `extract` mode, the program unpacks to a per-user temporary folder and reuses

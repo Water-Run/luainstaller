@@ -175,7 +175,8 @@ Install `clang` and Lua inside Termux. Leave
 [#troubleshooting-file-mode]
 == Direct startup isn't available
 
-`no-extract` needs a matching static Lua library and pure Lua modules.
+`no-extract` needs matching static Lua. Use `--static-module` for C code.
+Data files, private shared libraries and dynamic modules need extraction.
 On Windows, a DLL import `.lib` isn't a static Lua library. Install the
 static library under your Lua prefix, or use `--file-mode extract`.
 `--verbose` shows why each library was rejected.
@@ -294,7 +295,7 @@ when running external relinking tools.
 |DiscoveryError              |Runtime discovery didn't finish
 |FilesystemError             |A file couldn't be read, written or renamed
 |StaticLuaUnavailableError   |`--file-mode no-extract` found no matching static Lua library
-|UnsupportedOnefileModeError |`no-extract` was requested for C modules or FFI libraries
+|UnsupportedOnefileModeError |`no-extract` was requested for files that need extraction
 |ResourceLimitExceededError  |An input or output exceeded a byte or time limit
 |RuntimeTimeoutError         |Runtime discovery ran past `--runtime-timeout`
 |CircularDependencyError     |Modules require each other in a way that can't be ordered

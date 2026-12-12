@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-16
 Updated:
-    2026-12-10
+    2026-12-12
 ]]
 
 local fs = require("luainstaller.fs")
@@ -462,11 +462,14 @@ local function run(payload, run_args, application_arg0)
       or (type(old_arg) == "table" and old_arg[0])
       or entry.path or entry.id or "__entry__" }
   for i = 1, #(run_args or {}) do runtime_arg[i] = run_args[i] end
+  local old_root = package.luai_resource_dir
+  package.luai_resource_dir = payload.resource_dir
   _G.arg = runtime_arg
   local results = packValues(pcall(function()
     return loadPayloadSource(entry, "@" .. tostring(entry.path or entry.id or "__entry__"))(
         unpackValues(run_args or {}, 1, #(run_args or {})))
   end))
+  package.luai_resource_dir = old_root
   _G.arg = old_arg
   local uninstall_ok, uninstall_err = pcall(uninstall)
   restoreLoadedModules(loaded, previous_modules)
@@ -501,6 +504,9 @@ function M.generateBootstrap(opts)
     source[#source + 1] = "rawset(_G, \"__luai_executable_path\", nil)"
     source[#source + 1] = "payload.native_root = configureNativePath("
         .. quote(opts.native_dir or "") .. ", launcher_path)"
+    if opts.has_data then
+        source[#source + 1] = 'payload.resource_dir = joinPath(pathDirname(launcher_path), ".luai/data")'
+    end
     source[#source + 1] = "local run_args = {}"
     source[#source + 1] = "if arg then for i = 1, #arg do run_args[i] = arg[i] end end"
     source[#source + 1] = "return run(payload, run_args, application_arg0)"

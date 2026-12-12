@@ -71,8 +71,7 @@ TIP: 可执行文件以输出目录命名。用 `-o build/myapp` 会得到
 |===
 
 单文件默认使用 `auto`。用 `--file-mode extract` 选择自解包格式，
-用 `--file-mode no-extract` 选择直接启动。直接启动需要纯 Lua 依赖和经过验证的
-静态 Lua 库；显式选择 `no-extract` 而条件不满足时，会返回错误。
+用 `--file-mode no-extract` 选择直接启动。直接启动需要经过验证的静态 Lua 库。静态链接的模块和 Windows 资源可以直接启动。数据文件和动态库需要解包。
 构建输出会报告实际选择的模式。
 
 [source,bash]
@@ -100,8 +99,8 @@ static（默认）::
 `require("json")` 或 `pcall(require, "socket")`。它先从入口脚本所在
 目录开始，再使用 `package.path` 和 `package.cpath`。
 +
-`require("drivers." .. name)` 这样计算出来的名称无法跟踪，构建会以
-`DynamicRequireError` 中止。用手动模式配合 `--include` 列出模块，
+对于 `require("drivers." .. name)`，用 `--module` 指定驱动。
+无法解析的动态调用会触发 `DynamicRequireError`。用手动模式配合 `--include` 列出模块，
 或者改用运行时模式。
 
 runtime::
@@ -129,6 +128,84 @@ luai -b app/main.lua -d manual \
 传给 `--include` 的路径保持其相对于入口脚本的位置，因此
 `require("db.sqlite")` 仍能找到 `app/db/sqlite.lua`。
 
+[#usage-application]
+== 插件和数据文件
+
+在项目根目录运行下面的命令，打包 `vendor/drivers/` 下的驱动、驱动的依赖和 `app/templates/` 下的文件。
+
+[source,bash]
+----
+luai -b app/main.lua --file --search-dir vendor --module 'drivers.*' \
+  --add-data templates=app/templates -o build/report
+----
+
+对于 `require("drivers." .. name)`，只需要 CSV 时可写 `--module drivers.csv`。
+带引号的通配符会收集首个匹配包及其子目录里的源码模块。手动模式下还要列出依赖。
+每个搜索目录写一次 `--search-dir`，按给定顺序查找。比如可以依次指定 LuaRocks 树中的 Lua 和 C 模块目录。
+
+映射目录时会复制目录中的内容。映射单个文件时，目标路径要带文件名。
+用 `package.luai_resource_dir` 读取随包文件。用户传入的相对文件名仍基于启动时的工作目录。
+
+[source,lua]
+----
+local root = package.luai_resource_dir
+    or debug.getinfo(1, "S").source:sub(2):match("^(.*)[/\\]") or "."
+local file = assert(io.open(root .. "/templates/report.txt", "rb"))
+local template = assert(file:read("*a"))
+assert(file:close())
+----
+
+需要重复构建时，可以把选项保存为 `build.lua`，运行 `lua build.lua`。
+
+[source,lua]
+----
+local result = require("luainstaller").bundle({
+    entry = "app/main.lua", out = "build/report", mode = "onefile",
+    search_dirs = {"vendor"}, modules = {"drivers.*"},
+    data = {{dest = "templates", source = "app/templates"}},
+})
+if not result.ok then error(result.error.message) end
+print(result.executable)
+----
+
+`--max-input-entries N`（`max_input_entries`）限制遍历插件包和数据目录时遇到的文件和目录总数，默认 4096。
+构建输出放在这些目录之外。
+
+[#usage-windows-app]
+== Windows 桌面应用
+
+选择相互匹配的解释器、编译器和 Lua 库。多个 C 源文件先编成静态库。
+本例使用 `build\prefix` 下的静态 Lua，模块导出 `luaopen_yaca_native`。
+
+[source,bat]
+----
+luai -b src\main.lua --file-mode no-extract --lua-prefix build\prefix ^
+  --static-module yaca.native=build\libyaca.a --windows-subsystem gui ^
+  --windows-resource native\yaca.rc --link-library ws2_32 ^
+  --link-library ole32 --link-library uuid -o build\yaca.exe
+----
+
+在 Lua 里调用 `require("yaca.native")`。直接传入单个 C 源文件时，还需要匹配的 Lua 头文件。
+DLL 导入库不能用作静态模块。只有运行库已提供模块时才用 `--builtin NAME`。
+
+`.rc` 文件可以相对于自身所在目录引用图标、应用清单和版本信息。
+MSVC 使用 `rc.exe`，MinGW 使用 `windres`。解包单文件的外层和内层程序都带有这些资源。
+
+GUI 程序的 `arg` 和 `...` 默认接收 UTF-8 参数。启动错误写入重定向的标准错误流，
+没有可写的错误流时会弹出对话框。控制台程序默认使用系统代码页。
+用 `--windows-utf8-args` 或 `--no-windows-utf8-args` 切换。这个选项不改变 Lua 打开文件名的方式。
+
+[cols="2,3",options="header"]
+|===
+|命令选项 |Lua API 示例
+|`--static-module NAME=FILE` |`static_modules = {["yaca.native"]="build/libyaca.a"}`
+|`--builtin NAME` |`builtins = {"host.ui"}`
+|`--link-library NAME` |`link_libraries = {"ws2_32","ole32","uuid"}`，按链接顺序填写
+|`--windows-subsystem MODE` |`windows_subsystem = "gui"` 或 `"console"`
+|`--windows-resource FILE` |`windows_resource = "native/yaca.rc"`
+|`--windows-utf8-args` |`windows_utf8_args = true`
+|===
+
 [#usage-native]
 == 原生 C 模块
 
@@ -150,8 +227,10 @@ ls build/app/.luai/native/
 ldd build/app/app        # macOS 上用 otool -L
 ----
 
-`luainstaller` 只复制模块文件本身，不复制它可能依赖的系统库。如果
-某个模块需要比如 `libssl`，目标机器上就必须有这个库。
+每个私有依赖都用 `--shared-library NAME=FILE` 指定，包括库本身依赖的其他库。
+例如 `shared_libraries = {["codec.dll"]="vendor/codec.dll"}` 会把 `codec.dll` 放在实际运行的 Windows 程序旁边。
+Linux 将私有库放在 `.luai/native/`。每个使用该库的模块或库都需要能到达它的相对 RUNPATH，例如 `$ORIGIN`。
+在干净的目标机上测试实际使用的函数。系统库仍由目标机器提供。
 
 [#usage-moonscript]
 == MoonScript 输入

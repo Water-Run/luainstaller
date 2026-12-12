@@ -34,6 +34,10 @@
 #include <unistd.h>
 #endif
 
+#if defined(_WIN32) && defined(LUAI_UTF8_ARGS)
+#include <shellapi.h>
+#endif
+
 #define LUAI_EXECUTABLE 1
 #include "lua_min.h"
 
@@ -158,12 +162,16 @@ static int luai_executable_path(char *out, size_t out_size, const char *arg0)
 #endif
 }
 
-static void luai_push_arg(lua_State *L, int argc, char **argv)
+static int luai_push_arg(lua_State *L, int argc, char **argv)
 {
     char executable[4096];
     const char *arg0 = argc > 0 && argv[0] != NULL ? argv[0] : "";
     const char *executable_path = arg0;
     int i;
+#if defined(_WIN32) && defined(LUAI_UTF8_ARGS)
+    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (wide == NULL || argc < 1) return 0;
+#endif
     if (luai_executable_path(executable, sizeof(executable), arg0) == 0)
     {
         executable_path = executable;
@@ -176,12 +184,31 @@ static void luai_push_arg(lua_State *L, int argc, char **argv)
         lua_getglobal(L, "tonumber");
         lua_pushfstring(L, "%d", i);
         lua_call(L, 1, 1);
+#if defined(_WIN32) && defined(LUAI_UTF8_ARGS)
+        {
+            int size = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, NULL, 0, NULL, NULL);
+            char *text = size > 0 ? (char *)malloc((size_t)size) : NULL;
+            if (!text || !WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, text, size, NULL, NULL))
+            {
+                free(text);
+                LocalFree(wide);
+                return 0;
+            }
+            lua_pushstring(L, text);
+            free(text);
+        }
+#else
         lua_pushstring(L, i == 0 ? arg0 : argv[i]);
+#endif
         lua_rawset(L, -3);
     }
+#if defined(_WIN32) && defined(LUAI_UTF8_ARGS)
+    LocalFree(wide);
+#endif
     lua_setglobal(L, "arg");
     lua_pushstring(L, executable_path);
     lua_setglobal(L, "__luai_executable_path");
+    return 1;
 }
 
 static int luai_load_bootstrap(lua_State *L)
@@ -232,7 +259,13 @@ int main(int argc, char **argv)
         lua_close(L);
         return 70;
     }
-    luai_push_arg(L, argc, argv);
+    /* @STATIC_PRELOAD@ */
+    if (!luai_push_arg(L, argc, argv))
+    {
+        fputs("luainstaller: cannot convert command line to UTF-8\n", stderr);
+        lua_close(L);
+        return 70;
+    }
 
     lua_pushcfunction(L, luai_traceback);
     traceback_index = lua_gettop(L);

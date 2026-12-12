@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-06
 Updated:
-    2026-12-09
+    2026-12-12
 ]]
 
 local host = require("luainstaller.windows_host")
@@ -187,7 +187,7 @@ function M.setExecutable(value)
     return true
 end
 
-local function inventory(name, root)
+local function inventory(name, root, remaining)
     if not valid(root) then return nil, "tree path is invalid" end
     local ok, output = host.call(name, root)
     if not ok then return nil, output end
@@ -200,6 +200,7 @@ local function inventory(name, root)
             type = output:sub(position, kind_end - 1),
             path = output:sub(kind_end + 1, path_end - 1):gsub("\\", "/"),
         }
+        if remaining and #entries > remaining then break end
         position = path_end + 1
     end
     table.sort(entries, function(left, right) return left.path < right.path end)
@@ -210,8 +211,8 @@ function M.listTree(root)
     return inventory("list", root)
 end
 
-function M.listDirectory(root)
-    return inventory("children", root)
+function M.listDirectory(root, remaining)
+    return inventory("children", root, remaining)
 end
 
 function M.removeFile(value)

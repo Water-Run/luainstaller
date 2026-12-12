@@ -1,4 +1,4 @@
-.TH LUAINSTALLER 1 "December 2026" "luainstaller 1.8.5" "User Commands"
+.TH LUAINSTALLER 1 "December 2026" "luainstaller 1.9.0" "User Commands"
 .SH NAME
 luai, luainstaller \- package Lua applications for a matching runtime environment
 .SH SYNOPSIS
@@ -110,7 +110,7 @@ Build an inspectable directory. This is the default.
 Build a single executable using automatic mode selection.
 .TP
 .BI \-\-file-mode " mode"
-Select auto, extract, or no-extract. Direct startup requires pure Lua and a verified static Lua library.
+Select auto, extract, or no-extract. Direct startup requires static Lua and supports statically linked modules. Data and dynamic libraries require extraction.
 .TP
 .BR \-M ", " \-\-no-moon-detect
 Skip MoonScript detection and treat the input as Lua.
@@ -196,6 +196,40 @@ Print additional trace or bundle counts and the selected Lua library and discove
 .B \-\-
 Pass the remaining arguments to the entry during runtime dependency discovery.
 They are not stored as executable defaults.
+.TP
+.BI \-\-search\-dir " DIR"
+Search this module directory before environment paths. Repeat in search order.
+.TP
+.BI \-\-module " NAME"
+Add a module and its dependencies. Quote 'drivers.*' to collect a source package.
+Manual discovery adds only the named modules.
+.TP
+.BI \-\-add\-data " DEST=SOURCE"
+Copy a file or directory under package.luai_resource_dir.
+.TP
+.BI \-\-max\-input\-entries " N"
+Limit directory entries visited for plugins and data (default 4096).
+.TP
+.BI \-\-shared\-library " NAME=FILE"
+Bundle a private library under the name its consumer loads. Repeat for each dependency.
+.TP
+.BI \-\-static\-module " NAME=FILE"
+Register a C source file or static archive in package.preload. Compiling source requires matching Lua headers.
+.TP
+.BI \-\-builtin " NAME"
+Declare a module supplied by the runtime.
+.TP
+.BI \-\-link\-library " NAME"
+Link a system library. Repeated names retain their order.
+.TP
+.BI \-\-windows\-subsystem " console|gui"
+Select the Windows subsystem. The default is console.
+.TP
+.BI \-\-windows\-resource " FILE.rc"
+Compile resources relative to the resource script directory.
+.TP
+.BR \-\-windows\-utf8\-args ", " \-\-no\-windows\-utf8\-args
+Enable or disable UTF-8 command line arguments. Enabled by default for GUI applications.
 .SS Log options
 .TP
 .BI \-\-limit " number"

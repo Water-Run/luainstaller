@@ -12,7 +12,7 @@ File:
 Date:
     2026-06-16
 Updated:
-    2026-11-11
+    2026-12-12
 ]]
 
 local compat = require("luainstaller.compat")
@@ -178,6 +178,8 @@ function M.run(payload, run_args, application_arg0)
     for i = 1, #run_args do
         runtime_arg[i] = run_args[i]
     end
+    local old_root = package.luai_resource_dir
+    package.luai_resource_dir = payload.resource_dir
     _G.arg = runtime_arg
 
     local results = compat.pack(pcall(function()
@@ -185,6 +187,7 @@ function M.run(payload, run_args, application_arg0)
         return entry_loader(compat.unpack(run_args, 1, #run_args))
     end))
 
+    package.luai_resource_dir = old_root
     _G.arg = old_arg
     local uninstall_ok, uninstall_err = pcall(uninstall)
     restoreLoadedModules(loaded, previous_modules)

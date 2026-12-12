@@ -10,7 +10,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-12-10
+    2026-12-12
 ]]
 
 local function localFileExists(path)
@@ -65,6 +65,8 @@ local function installSourcePreloads()
         "luainstaller.lua_abi",
         "luainstaller.native_profile",
         "luainstaller.binary_info",
+        "luainstaller.application",
+        "luainstaller.native_build",
         "luainstaller.analyzer",
         "luainstaller.logger",
         "luainstaller.manifest",
@@ -121,6 +123,12 @@ local function installSourcePreloads()
     package.preload["luainstaller.binary_info"] = package.preload["luainstaller.binary_info"] or function()
         return dofile(sourcePath("binary_info.lua"))
     end
+    package.preload["luainstaller.application"] = package.preload["luainstaller.application"] or function()
+        return dofile(sourcePath("application.lua"))
+    end
+    package.preload["luainstaller.native_build"] = package.preload["luainstaller.native_build"] or function()
+        return dofile(sourcePath("native_build.lua"))
+    end
     package.preload["luainstaller.analyzer"] = package.preload["luainstaller.analyzer"] or function()
         return dofile(sourcePath("analyzer.lua"))
     end
@@ -171,9 +179,30 @@ local luainstaller = require("luainstaller")
 local logger = require("luainstaller.logger")
 local present = require("luainstaller.cli_present")
 
-local VERSION = "1.8.5"
+local VERSION = "1.9.0"
 local PROJECT_URL = "https://github.com/Water-Run/luainstaller"
 local DEFAULT_MAX_DEPS = 36
+
+local application_options = {
+    {"--search-dir", "search_dirs", "list", "DIR", "Add a module search directory."},
+    {"--module", "modules", "list", "NAME", "Include a module or a package such as 'plugins.*'."},
+    {"--add-data", "data", "data", "DEST=SOURCE", "Bundle a file or directory."},
+    {"--max-input-entries", "max_input_entries", "number", "N", "Limit plugin and data entries (4096)."},
+    {"--shared-library", "shared_libraries", "map", "NAME=FILE", "Bundle a private shared library."},
+    {"--static-module", "static_modules", "map", "NAME=FILE", "Link a C module or static archive."},
+    {"--builtin", "builtins", "list", "NAME", "Declare a module supplied by the runtime."},
+    {"--link-library", "link_libraries", "list", "NAME", "Link a library in the given order."},
+    {"--windows-subsystem", "windows_subsystem", "string", "MODE", "Select console or gui."},
+    {"--windows-resource", "windows_resource", "string", "FILE.rc", "Compile Windows application resources."},
+    {"--windows-utf8-args", "windows_utf8_args", true, "", "Read Windows arguments as UTF-8."},
+    {"--no-windows-utf8-args", "windows_utf8_args", false, "", "Use the Windows code page."},
+}
+local application_flags, lines = {}, {}
+for _, spec in ipairs(application_options) do
+    application_flags[spec[1]] = spec
+    lines[#lines + 1] = string.format("  %-30s %s", spec[1] .. " " .. spec[4], spec[5])
+end
+local application_help = table.concat(lines, "\n") .. "\n"
 
 local LUAI_HELP = [=[
 Usage: luai -h
@@ -190,7 +219,7 @@ Commands:
   -l               read operation logs
 
 Options:
-  --dir, --onedir       directory bundle mode
+]=] .. application_help .. [=[  --dir, --onedir       directory bundle mode
   --file, --onefile     single-file mode (auto)
   --file-mode <mode>   auto, extract, or no-extract
   -M                   skip MoonScript detection
@@ -238,7 +267,7 @@ Commands:
   luainstaller logs [options]  View operation logs.
 
 Build options:
-  --dir, --onedir              Directory bundle mode (default).
+]=] .. application_help .. [=[  --dir, --onedir              Directory bundle mode (default).
   --file, --onefile            Single-file mode (auto).
   --file-mode <mode>          auto, extract, or no-extract.
   --no-moon-detect             Skip MoonScript detection.
@@ -352,6 +381,11 @@ local KNOWN_OPTION_TOKENS = {
     ["--no-progress"] = true, ["--format"] = true, ["--help"] = true,
     ["--version"] = true,
 }
+
+for flag, spec in pairs(application_flags) do
+    KNOWN_OPTION_TOKENS[flag] = true
+    if spec[4] ~= "" then KNOWN_VALUE_OPTIONS[flag] = true end
+end
 
 function ArgumentParser:consumeValue(option_name)
     local explicit = self.pending ~= nil
@@ -580,7 +614,39 @@ local function parseActionOptions(parser, action)
 
     while parser:hasNext() do
         local item = parser:consume()
-        if item == "--dir" or item == "--onedir" then
+        local spec = application_flags[item]
+        if spec then
+            local key, kind = spec[2], spec[3]
+            if type(kind) == "boolean" then
+                assign(key, kind)
+            else
+                local value, err = parser:consumeValue(item)
+                if not value then return nil, err end
+                if kind == "string" then
+                    assign(key, value)
+                elseif kind == "number" then
+                    local number, invalid = parsePositiveInteger(value, item)
+                    if not number then return nil, invalid end
+                    assign(key, number)
+                else
+                    local values = opts[key] or {}
+                    opts[key] = values
+                    if kind == "list" then
+                        values[#values + 1] = value
+                    else
+                        local name, file = value:match("^([^=]+)=(.+)$")
+                        if not name then return nil, item .. " requires " .. spec[4] end
+                        if kind == "data" then
+                            values[#values + 1] = {dest=name, source=file}
+                        elseif values[name] and values[name] ~= file then
+                            return nil, "conflicting " .. item .. " providers for " .. name
+                        else
+                            values[name] = file
+                        end
+                    end
+                end
+            end
+        elseif item == "--dir" or item == "--onedir" then
             assign("mode", "onedir")
             explicit_mode = "onedir"
         elseif item == "--file" or item == "--onefile" then

@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-18
 Updated:
-    2026-10-20
+    2026-12-12
 ]]
 
 return {
@@ -1101,6 +1101,23 @@ executable links must retain subsystem 5.01 on x86 or 5.02 on x86_64 in
 addition to using XP-compatible APIs, CRT, and Lua DLL. On macOS, the
 release profile links the verified static Lua archive and the platform
 libraries reported by that Lua build.
+
+== Application link inputs
+
+Read `static_modules` from `.luai/manifest.lua`. Link each distinct
+`object_path` once before Lua, then add `link_libraries` in the recorded order.
+Paths start at the exported root. A C input includes both the source and its
+compiled object. The object works without the project's private headers.
+Supply the matching Lua archive identified by `launcher.lua_runtime`.
+
+Link `windows_resource.object_path` into the program and any outer extractor.
+For `windows_subsystem = "gui"`, use `-mwindows` with MinGW or
+`/SUBSYSTEM:WINDOWS` and `/ENTRY:mainCRTStartup` with MSVC, retaining the
+subsystem version. Link User32 for GUI errors, Shell32 for UTF-8 arguments
+and Advapi32 for extraction. With MSVC, use `/MANIFEST:NO` when the resource
+contains the application manifest. With MinGW, use `-static -static-libgcc`
+for direct startup. Keep `.luai/data/` and private libraries at their recorded
+destinations when rebuilding an extracting program.
 
 == Complete project source
 

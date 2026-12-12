@@ -163,7 +163,8 @@ Android（Termux）::
 [#troubleshooting-file-mode]
 == 无法使用直接启动
 
-`no-extract` 需要匹配的静态 Lua 库和纯 Lua 模块。
+`no-extract` 需要匹配的静态 Lua 库。C 代码可以用 `--static-module` 静态链接。
+数据文件、私有动态库和动态模块需要解包。
 Windows 的 DLL 导入 `.lib` 不是静态 Lua 库。请在 Lua 前缀下安装静态库，
 或使用 `--file-mode extract`。`--verbose` 会列出每个库被拒绝的原因。
 
@@ -270,7 +271,7 @@ rm -rf "${TMPDIR:-/tmp}/luainstaller-onefile-$(id -u)"
 |DiscoveryError              |运行时发现没有完成
 |FilesystemError             |文件无法读取、写入或重命名
 |StaticLuaUnavailableError   |`--file-mode no-extract` 没有找到匹配的静态 Lua 库
-|UnsupportedOnefileModeError |对 C 模块或 FFI 库请求了 `no-extract`
+|UnsupportedOnefileModeError |对需要解包的文件请求了 `no-extract`
 |ResourceLimitExceededError  |输入或输出超过字节数或时间上限
 |RuntimeTimeoutError         |运行时发现超过 `--runtime-timeout`
 |CircularDependencyError     |模块之间的相互引用无法排出顺序

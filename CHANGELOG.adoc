@@ -7,6 +7,24 @@ truth for the exact contents of a published version.
 
 == Unreleased
 
+== 1.9.0 - 2026-12-12
+
+=== Changes
+
+* Build Windows GUI programs with `--windows-subsystem gui` and
+  `--windows-resource`. Both executable layers carry the application resources.
+  GUI arguments use UTF-8 by default.
+* Register C sources and static archives with `--static-module` and pass
+  ordered system libraries with `--link-library`. Direct startup works with
+  matching static Lua. `--builtin` declares modules supplied by the runtime.
+* Use `--search-dir` and `--module` to package dynamically selected plugins
+  and their dependencies. `--add-data` makes files available under
+  `package.luai_resource_dir`.
+* Bundle private dependencies with `--shared-library`. Data and dynamic
+  libraries select extraction in automatic single-file mode.
+* Manifest v3 records application inputs and link settings. Exported materials
+  include compiled objects and Windows resources for relinking.
+
 == 1.8.5 - 2026-12-10
 
 === Changes

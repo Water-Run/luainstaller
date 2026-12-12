@@ -127,7 +127,7 @@ Windows 工作区 ACL 和配置的临时根目录属于部署信任边界。
 [#implementation-manifest]
 == 清单与 ABI
 
-纯 Lua 路径保持相对于入口。树外的源码使用稳定的逻辑 ID `external/<sha256>/<basename>`。序列化后的清单包含 `source_id` 值，不含构建宿主机的绝对路径。内存中的构建清单保留物理路径，用于校验和诊断。清单 v2 使用 SHA-256。不匹配会引发 `SourceChangedError`。
+纯 Lua 路径保持相对于入口。树外的源码使用稳定的逻辑 ID `external/<sha256>/<basename>`。序列化后的清单包含 `source_id` 值，不含构建宿主机的绝对路径。内存中的构建清单保留物理路径，用于校验和诊断。清单 v3 使用 SHA-256。不匹配会引发 `SourceChangedError`。
 
 运行时种类独立于 Lua C ABI：LuaJIT 使用 `lua5.1`，而 `lua.kind` 为 `luajit`。
 清单记录运行时版本、操作系统、架构、GC64、Lua 5.2 兼容设置与 JIT 编译器能力。

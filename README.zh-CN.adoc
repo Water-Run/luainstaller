@@ -58,7 +58,7 @@ xref:docs/zh-CN/INSTALL.adoc[免 LuaRocks 安装指南]。
 
 .构建可执行文件需要什么
 ****
-NOTE: 构建可执行文件不需要 Lua 头文件。
+NOTE: 通常构建可执行文件不需要 Lua 头文件。用 `--static-module` 编译 C 源文件时需要提供头文件。
 
 Windows 上请在编译器的命令提示符中安装和打包，不需要 PowerShell。
 
@@ -112,8 +112,9 @@ env -u LUA_PATH -u LUA_CPATH build/app/app
 luai -b --file app/main.lua -o build/app-onefile
 ----
 +
-纯 Lua 且具备经过验证的静态 Lua 库时，单文件默认直接启动；
-其他构建先解包到临时目录，再从那里启动。
+使用静态 Lua 和静态链接模块时，单文件可以直接启动。数据文件和动态库需要解包。
+另见 xref:docs/zh-CN/USAGE.adoc#usage-application[插件和数据文件]和
+xref:docs/zh-CN/USAGE.adoc#usage-windows-app[Windows 桌面应用]。
 
 IMPORTANT: 如果单文件表现异常，回到目录打包。它展示的就是实际打包的
 内容，问题会更容易定位。

@@ -64,6 +64,19 @@ cc -std=c99 -Wall -Wextra \
 
 在 Windows 上，使用与原打包相同的 MSVC 或 MinGW-w64 CRT 配置，并把匹配的 Lua DLL 放在可执行文件旁边。以 XP 为目标的可执行链接在 x86 上必须保留子系统版本 5.01，在 x86_64 上必须保留 5.02，同时还需使用与 XP 兼容的 API、CRT 和 Lua DLL。在 macOS 上，发布配置链接经过验证的静态 Lua 归档以及该 Lua 构建报告的平台库。
 
+== 应用链接输入
+
+读取 `.luai/manifest.lua` 的 `static_modules`。先链接每个不同的 `object_path`，再链接 Lua，
+最后按记录的顺序加入 `link_libraries`。路径以导出目录为根。C 输入同时保留源码和目标文件。
+直接用目标文件就不需要项目的私有头文件。按 `launcher.lua_runtime` 记录的身份提供匹配的 Lua 静态库。
+
+把 `windows_resource.object_path` 链接到应用和外层解包器中。
+对于 `windows_subsystem = "gui"`，MinGW 使用 `-mwindows`，
+MSVC 使用 `/SUBSYSTEM:WINDOWS` 和 `/ENTRY:mainCRTStartup`，并保留子系统版本。
+GUI 报错需要 User32，UTF-8 参数需要 Shell32，解包需要 Advapi32。
+资源里有应用清单时，MSVC 使用 `/MANIFEST:NO`。MinGW 免解包构建使用 `-static -static-libgcc`。
+重建解包程序时，将 `.luai/data/` 和私有库保留在记录的位置。
+
 == 完整的项目源码
 
 生成器、构建脚本和解包器模板的首选来源，是与生成该打包的版本对应的 luainstaller 源码树：

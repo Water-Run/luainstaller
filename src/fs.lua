@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-11
 Updated:
-    2026-12-09
+    2026-12-12
 ]]
 
 if package.config:sub(1, 1) == "\\" then
@@ -367,6 +367,20 @@ function M.setExecutable(path)
     local ok, output = process.outputCommand("chmod", { "+x", path })
     if not ok then return nil, output end
     return true
+end
+
+function M.listDirectory(root, remaining)
+    if M.pathType(root) ~= "directory" then return nil, "input is not a directory" end
+    local quoted = process.shellQuote(root)
+    local ok, output = process.output("find " .. quoted .. " ! -path " .. quoted .. " -prune -print0")
+    if not ok then return nil, output end
+    local entries = {}
+    for absolute in output:gmatch("([^%z]+)%z") do
+        entries[#entries + 1] = {path=absolute:sub(#root + 2), type=M.pathType(absolute)}
+        if remaining and #entries > remaining then break end
+    end
+    table.sort(entries, function(a, b) return a.path < b.path end)
+    return entries
 end
 
 function M.listTree(root)

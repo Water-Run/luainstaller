@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-16
 Updated:
-    2026-10-19
+    2026-12-12
 ]]
 
 local cgen = require("luainstaller.cgen")
@@ -52,6 +52,10 @@ local DEFAULT_TEMPLATE = [=[
 #include <unistd.h>
 #else
 #include <unistd.h>
+#endif
+
+#if defined(_WIN32) && defined(LUAI_UTF8_ARGS)
+#include <shellapi.h>
 #endif
 
 #define LUAI_EXECUTABLE 1
@@ -178,12 +182,16 @@ static int luai_executable_path(char *out, size_t out_size, const char *arg0)
 #endif
 }
 
-static void luai_push_arg(lua_State *L, int argc, char **argv)
+static int luai_push_arg(lua_State *L, int argc, char **argv)
 {
     char executable[4096];
     const char *arg0 = argc > 0 && argv[0] != NULL ? argv[0] : "";
     const char *executable_path = arg0;
     int i;
+#if defined(_WIN32) && defined(LUAI_UTF8_ARGS)
+    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (wide == NULL || argc < 1) return 0;
+#endif
     if (luai_executable_path(executable, sizeof(executable), arg0) == 0)
     {
         executable_path = executable;
@@ -196,12 +204,31 @@ static void luai_push_arg(lua_State *L, int argc, char **argv)
         lua_getglobal(L, "tonumber");
         lua_pushfstring(L, "%d", i);
         lua_call(L, 1, 1);
+#if defined(_WIN32) && defined(LUAI_UTF8_ARGS)
+        {
+            int size = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, NULL, 0, NULL, NULL);
+            char *text = size > 0 ? (char *)malloc((size_t)size) : NULL;
+            if (!text || !WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, text, size, NULL, NULL))
+            {
+                free(text);
+                LocalFree(wide);
+                return 0;
+            }
+            lua_pushstring(L, text);
+            free(text);
+        }
+#else
         lua_pushstring(L, i == 0 ? arg0 : argv[i]);
+#endif
         lua_rawset(L, -3);
     }
+#if defined(_WIN32) && defined(LUAI_UTF8_ARGS)
+    LocalFree(wide);
+#endif
     lua_setglobal(L, "arg");
     lua_pushstring(L, executable_path);
     lua_setglobal(L, "__luai_executable_path");
+    return 1;
 }
 
 static int luai_load_bootstrap(lua_State *L)
@@ -252,7 +279,13 @@ int main(int argc, char **argv)
         lua_close(L);
         return 70;
     }
-    luai_push_arg(L, argc, argv);
+    /* @STATIC_PRELOAD@ */
+    if (!luai_push_arg(L, argc, argv))
+    {
+        fputs("luainstaller: cannot convert command line to UTF-8\n", stderr);
+        lua_close(L);
+        return 70;
+    }
 
     lua_pushcfunction(L, luai_traceback);
     traceback_index = lua_gettop(L);
@@ -336,6 +369,62 @@ local function emitBytes(name, source, write)
     write(table.concat(lines, "\n"))
 end
 
+-- WriteFile also works for GUI standard handles without a CRT descriptor.
+local GUI_REPORT = [=[
+#include <stdarg.h>
+static void luai_gui_error(const char *format, ...)
+{
+    char buffer[8192];
+    wchar_t wide[8192];
+    va_list args;
+    HANDLE stream = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD written = 0;
+    DWORD length;
+    va_start(args, format);
+    vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+    buffer[sizeof(buffer) - 1] = 0;
+    length = (DWORD)strlen(buffer);
+    if (stream != NULL && stream != INVALID_HANDLE_VALUE &&
+        WriteFile(stream, buffer, length, &written, NULL) && written == length) return;
+    if (!MultiByteToWideChar(CP_UTF8, 0, buffer, -1, wide, 8192))
+        MessageBoxW(NULL, L"Application startup failed", L"Application", MB_OK | MB_ICONERROR);
+    else
+        MessageBoxW(NULL, wide, L"Application", MB_OK | MB_ICONERROR);
+}
+]=]
+
+function M.guiErrors(source)
+    source = source:gsub("fprintf%(stderr, ", "luai_gui_error(")
+    source = source:gsub('fputs%(("[^\n]-"), stderr%)', 'luai_gui_error("%%s", %1)')
+    return (source:gsub("#include <windows.h>", function(header)
+        return header .. "\n" .. GUI_REPORT
+    end, 1))
+end
+
+local function configureApplication(source, app)
+    local code, declarations = {}, {}
+    if #(app.static_modules or {}) > 0 then
+        code[#code + 1] = 'lua_getglobal(L, "package");'
+        code[#code + 1] = 'lua_getfield(L, -1, "preload");'
+        for _, row in ipairs(app.static_modules) do
+            declarations[#declarations + 1] = "extern int " .. row.symbol .. "(lua_State *);"
+            code[#code + 1] = string.format("lua_pushcfunction(L, %s);", row.symbol)
+            code[#code + 1] = string.format('lua_setfield(L, -2, "%s");', row.name)
+        end
+        code[#code + 1] = "lua_pop(L, 2);"
+        source = source:gsub('#include "lua_min.h"', function(header)
+            return header .. "\n" .. table.concat(declarations, "\n")
+        end, 1)
+    end
+    source = source:gsub("/%* @STATIC_PRELOAD@ %*/", function() return table.concat(code, "\n    ") end)
+    if app.windows_utf8_args then source = "#define LUAI_UTF8_ARGS 1\n" .. source end
+    if app.windows_subsystem == "gui" then
+        source = "#define LUAI_GUI 1\n" .. M.guiErrors(source)
+    end
+    return source
+end
+
 function M.generateSource(opts, writer)
     opts = opts or {}
     if not opts.entry then
@@ -353,7 +442,7 @@ function M.generateSource(opts, writer)
     generation_opts.lua_version = lua_version
     local bootstrap = cgen.generateBootstrap(generation_opts)
     local template = opts.template_path and readFile(opts.template_path) or DEFAULT_TEMPLATE
-    template = renderTemplate(template, lua_version)
+    template = configureApplication(renderTemplate(template, lua_version), opts.application or {})
     local chunks = {}
     local write = writer or function(chunk) chunks[#chunks + 1] = chunk end
     write(table.concat({

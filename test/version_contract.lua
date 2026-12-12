@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-14
 Updated:
-    2026-12-10
+    2026-12-12
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -18,7 +18,7 @@ local compat = require("luainstaller.compat")
 local process = require("luainstaller.process")
 local info = compat.luaVersion()
 local version = require("luainstaller").VERSION
-assert(version == "1.8.5", "unexpected product version: " .. tostring(version))
+assert(version == "1.9.0", "unexpected product version: " .. tostring(version))
 assert(loadfile("luainstaller-" .. version .. "-1.rockspec"))
 local rockspec_text = harness.read_file("luainstaller-" .. version .. "-1.rockspec")
 harness.assert_contains(rockspec_text, 'version = "' .. version .. '-1"')
@@ -165,6 +165,8 @@ local product_files = {
     "src/lua_abi.lua",
     "src/native_profile.lua",
     "src/binary_info.lua",
+    "src/application.lua",
+    "src/native_build.lua",
     "src/manifest.lua",
     "src/moon.lua",
     "src/onefile.lua",

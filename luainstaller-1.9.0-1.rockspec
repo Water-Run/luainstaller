@@ -1,10 +1,10 @@
 rockspec_format = "3.0"
 package = "luainstaller"
-version = "1.8.5-1"
+version = "1.9.0-1"
 
 source = {
     url = "git+https://github.com/Water-Run/luainstaller.git",
-    tag = "v1.8.5",
+    tag = "v1.9.0",
 }
 
 description = {
@@ -50,6 +50,8 @@ build = {
             ["luainstaller.lua_abi"]  = "src/lua_abi.lua",
             ["luainstaller.native_profile"] = "src/native_profile.lua",
             ["luainstaller.binary_info"] = "src/binary_info.lua",
+            ["luainstaller.application"] = "src/application.lua",
+            ["luainstaller.native_build"] = "src/native_build.lua",
             ["luainstaller.analyzer"] = "src/analyzer.lua",
             ["luainstaller.compat"]   = "src/compat.lua",
             ["luainstaller.manifest"] = "src/manifest.lua",

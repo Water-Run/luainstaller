@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-11
 Updated:
-    2026-12-10
+    2026-12-12
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -3279,7 +3279,7 @@ test("manifest and output marker use v2 SHA-256 schema", function()
         out = out,
     })
     assert(result.ok, result.error and result.error.message)
-    assertEqual(result.manifest.version, 2, "manifest version")
+    assertEqual(result.manifest.version, 3, "manifest version")
     assertEqual(result.manifest.hash_algorithm, "sha256", "manifest hash algorithm")
     assert(result.manifest.entry.content_hash:match("^[0-9a-f]+$")
         and #result.manifest.entry.content_hash == 64)

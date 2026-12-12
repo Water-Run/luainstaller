@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-12-10
+    2026-12-12
 ]]
 
 local launcher = require("luainstaller.launcher")
@@ -356,6 +356,26 @@ local function readGeneratedMarker(path)
     return parseGeneratedMarker(path, content)
 end
 
+-- A replacement can drop or rename a DLL. Match only the old manifest's
+-- private-library rows and still check the complete marker inventory.
+-- Never execute Lua from an existing output directory.
+local function ownedPrivateDll(root, item, marker)
+    if not IS_WINDOWS or item.kind ~= "file" or not item.path:lower():match("^[%w_.+%-]+%.dll$") then
+        return false
+    end
+    local record = marker.entries[".luai/manifest.lua"]
+    if not record then return false end
+    local text = fs.readRegularFile(root .. "/.luai/manifest.lua", 16777216)
+    if not text or hash_mod.sha256(text) ~= record.hash then return false end
+    local rows = text:match("\n    shared_libraries = {(.-)\n    },")
+    if not rows or not text:find("\n    version = 3,\n", 1, true) then return false end
+    local declaration = '            content_hash = "' .. item.hash .. '",\n'
+        .. '            destination_path = "' .. item.path .. '",\n'
+        .. '            kind = "shared-library",\n'
+        .. '            name = "' .. item.path .. '",\n'
+    return rows:find(declaration, 1, true) ~= nil
+end
+
 local function generatedMarkerMatches(path, allowed, declared_output_dir)
     local marker, marker_err = readGeneratedMarker(path)
     if not marker then return false, marker_err end
@@ -374,7 +394,7 @@ local function generatedMarkerMatches(path, allowed, declared_output_dir)
     local marker_file_seen = false
     for _, item in ipairs(inventory) do
         local top_level = item.path:match("^[^/]+")
-        if not allowed[top_level] then
+        if not allowed[top_level] and not ownedPrivateDll(path, item, marker) then
             return false, invalidOutputInventory(path, "Generated output contains an unexpected top-level entry", {
                 unexpected_path = normalizePath(path .. "/" .. item.path),
             })
@@ -2140,6 +2160,11 @@ local function bundleOnedir(opts, lifecycle)
     if profile.target_os == "windows" and runtime_name then
         allowed_generated_entries[runtime_name] = true
     end
+    local application = require("luainstaller.application")
+    if #(manifest.shared_libraries or {}) > 0 then
+        local layout_err = application.privateLayout(manifest, runtime_name, exe_name)
+        if layout_err then return layout_err end
+    end
     local output_err = validateOutputDirectory(final_out_dir, allowed_generated_entries)
     if output_err then
         return output_err
@@ -2214,7 +2239,11 @@ local function bundleOnedir(opts, lifecycle)
             end
         end
     end
+    local native_build = require("luainstaller.native_build")
+    err = native_build.prepare(native_toolchain, manifest, out_dir, compiler_work_dir)
+    if err then return abandon(err) end
     local generation_opts = {
+        application = manifest,
         entry = entry,
         dependencies = dependencies,
         module_names = lua_names,
@@ -2222,6 +2251,7 @@ local function bundleOnedir(opts, lifecycle)
         native_destinations = native_destinations,
         source_hashes = source_hashes,
         source_hash_algorithm = manifest.hash_algorithm,
+        has_data = #(manifest.data or {}) > 0,
         native_dir = ".luai/native",
         lua_version = lua_version,
         max_source_bytes = opts.max_source_bytes,
@@ -2236,6 +2266,10 @@ local function bundleOnedir(opts, lifecycle)
             or makeError("FilesystemError", "Cannot generate launcher source", {
                 path=c_path, cause=generation_err,
             }))
+    end
+    for _, row in ipairs(manifest.data or {}) do
+        err = copyFile(row.source_path, path.join(out_dir, row.destination_path), row.content_hash, "sha256")
+        if err then return abandon(err) end
     end
     local material_records
     material_records, err = writeDistributionFiles(out_dir, profile.target_os, opts.additional_distribution_files)
@@ -2289,6 +2323,15 @@ local function bundleOnedir(opts, lifecycle)
         end
     end
 
+    for _, row in ipairs(manifest.shared_libraries or {}) do
+        local dest = path.join(out_dir, row.destination_path)
+        if native_owners[targetKey(dest, profile.target_os)] then
+            return abandon(makeError("DuplicateModuleError", "Private library collides with " .. dest,
+                {source_path=row.source_path, destination_path=row.destination_path}))
+        end
+        err = copyFile(row.source_path, dest, row.content_hash, "sha256")
+        if err then return abandon(err) end
+    end
     local bundled_libraries = {}
     -- Only the verified Lua runtime is loaded by the launcher itself.
     -- Copying a C module (even one with the needed SONAME) does not put it
@@ -2298,6 +2341,12 @@ local function bundleOnedir(opts, lifecycle)
         bundled_libraries[runtime_name] = true
     end
     local bundle_warnings, inspected_modules = {}, {}
+    for _, alias_entry in ipairs(alias_entries) do
+        native_entries[#native_entries + 1] = alias_entry
+    end
+    manifest.modules.native = native_entries
+    err = application.inspectPrivate(manifest, native_toolchain, out_dir, bundle_warnings, bundled_libraries)
+    if err then return abandon(err) end
     for _, module_path in ipairs(dependencies.libraries or {}) do
         local canonical = normalizePath(absolutePath(module_path))
         if not inspected_modules[canonical] then
@@ -2307,16 +2356,13 @@ local function bundleOnedir(opts, lifecycle)
         end
     end
 
-    for _, alias_entry in ipairs(alias_entries) do
-        native_entries[#native_entries + 1] = alias_entry
-    end
-    manifest.modules.native = native_entries
-
     local compile_ok, compile_output, compile_cmd = toolchain.compile(
         native_toolchain,
         c_path,
         exe_path,
         { work_dir = compiler_work_dir, lua_header_dir = build_dir, rpath = profile.loader_rpath,
+          objects = native_build.objects(manifest, out_dir), libraries = manifest.link_libraries,
+          application = manifest,
           runtime_dependency = profile.target_os == "freebsd" and native_toolchain.link_mode == "shared"
             and "$ORIGIN/.luai/native/" .. runtime_name or nil }
     )
@@ -2369,6 +2415,13 @@ local function bundleOnedir(opts, lifecycle)
         manifest.launcher.lua_runtime = runtime_record
     end
 
+    local runtime = manifest.launcher.lua_runtime
+    if runtime.source_path then
+        runtime.content_hash, err = hash_mod.sha256File(runtime.source_path)
+        if not runtime.content_hash then
+            return abandon(makeError("FilesystemError", "Cannot hash Lua runtime", {cause=err}))
+        end
+    end
     local abi_probe_c = normalizePath(build_dir .. "/lua-abi-probe.c")
     local abi_probe_exe = normalizePath(
         build_dir .. "/lua-abi-probe" .. (profile.target_os == "windows" and ".exe" or "")

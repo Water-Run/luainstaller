@@ -13,7 +13,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-12-10
+    2026-12-12
 ]]
 
 local fs = require("luainstaller.fs")
@@ -1158,6 +1158,20 @@ function LuaLexer:parseRequire()
         if has_paren then
             self:skipTrivia()
             if self.source:sub(self.pos, self.pos + 1) == ".." then
+                local coverage = {}
+                if module_name:match("^[%w_][%w_.%-]*%.$") then
+                    for _, root in ipairs(self.roots or {}) do
+                        if root.name:sub(1, #module_name) == module_name then
+                            coverage[#coverage + 1] = root.name
+                        end
+                    end
+                end
+                if #coverage > 0 then
+                    self.syntax_depth = self.syntax_depth + 1
+                    self:openExpressionDelimiter()
+                    return {name=module_name .. "*", line=saved_line, covered_by=coverage,
+                        inspected={ok=true, type="builtin", classification="dynamic", reason="declared-modules"}}
+                end
                 error(errors.dynamicRequire(
                     self.file_path,
                     saved_line,
@@ -1479,8 +1493,13 @@ ModuleResolver.__index = ModuleResolver
 --@param base_path: string - Absolute directory path
 --@return: ModuleResolver - New resolver instance
 --@usage: local resolver = ModuleResolver.new("/home/user/project")
-function ModuleResolver.new(base_path)
+function ModuleResolver.new(base_path, opts)
     local self = setmetatable({}, ModuleResolver)
+    opts = opts or {}
+    self.search_dirs = opts.search_dirs or {}
+    self.provided = {}
+    for _, name in ipairs(opts.builtins or {}) do self.provided[name] = "builtin" end
+    for name in pairs(opts.static_modules or {}) do self.provided[name] = "static-module" end
     self.base_path = resolvePath(base_path)
     self.lua_templates = {}
     self.native_templates = {}
@@ -1519,6 +1538,10 @@ function ModuleResolver:buildSearchTemplates()
     addLua(base .. "/src/?/init.lua")
     addLua(base .. "/lib/?.lua")
     addLua(base .. "/lua_modules/?.lua")
+    for _, dir in ipairs(self.search_dirs) do
+        addLua(dir .. "/?.lua")
+        addLua(dir .. "/?/init.lua")
+    end
 
     if package.path then
         for raw_tpl in package.path:gmatch("[^;]+") do
@@ -1543,6 +1566,12 @@ function ModuleResolver:buildSearchTemplates()
         addNative(base .. "/?/init.dylib")
     end
 
+    for _, dir in ipairs(self.search_dirs) do
+        for _, ext in ipairs(IS_WINDOWS and {".dll"} or {".so", ".dylib"}) do
+            addNative(dir .. "/?" .. ext)
+            addNative(dir .. "/?/init" .. ext)
+        end
+    end
     if package.cpath then
         for raw_tpl in package.cpath:gmatch("[^;]+") do
             local tpl = raw_tpl:gsub("^%s+", ""):gsub("%s+$", ""):gsub("\\", "/")
@@ -1558,6 +1587,7 @@ end
 --@param module_name: string - Dot-separated module name
 --@return: boolean - True when the module name is a builtin name
 function ModuleResolver:isBuiltin(module_name)
+    if self.provided[module_name] then return true end
     local identity = lua_abi.validateInfo()
     return identity ~= nil and lua_abi.isBuiltin(identity, module_name)
 end
@@ -1677,7 +1707,7 @@ function ModuleResolver:inspect(module_name, from_script)
             ok             = true,
             type           = "builtin",
             classification = "builtin",
-            reason         = "builtin",
+            reason         = self.provided[module_name] or "builtin",
             candidates     = candidates,
         }
     end
@@ -1688,6 +1718,7 @@ function ModuleResolver:inspect(module_name, from_script)
                 ok             = true,
                 type           = candidate.type,
                 path           = resolvePath(candidate.path),
+                search_template = candidate.template,
                 classification = candidate.type,
                 reason         = "resolved",
                 candidates     = candidates,
@@ -1767,7 +1798,10 @@ function DependencyAnalyzer.new(entry_script, max_dependencies, opts)
     self.max_source_bytes = opts and opts.max_source_bytes or 8388608
     self.max_bundle_bytes = opts and opts.max_bundle_bytes or 134217728
     self.source_bytes = 0
-    self.resolver         = ModuleResolver.new(pathParent(resolved))
+    self.resolver         = ModuleResolver.new(pathParent(resolved), opts)
+    self.roots = opts and opts.roots or {}
+    self.roots_only = opts and opts.roots_only
+    self.manual = opts and opts.manual
     self.visited          = {}
     self.stack            = {}
     self.dep_graph        = {}
@@ -1815,6 +1849,9 @@ function DependencyAnalyzer:recordTrace(script_path, req, inspected)
     local item = {
         requiring_file = script_path,
         source_line    = req.line,
+        declared_by    = req.declared_by,
+        covered_by     = req.covered_by,
+        search_template = inspected.search_template,
         requested      = req.name,
         optional       = req.optional == true,
         candidates     = inspected.candidates or {},
@@ -1869,7 +1906,14 @@ function DependencyAnalyzer:analyzeRecursive(script_path)
     self.source_hashes[normalizePath(script_path)] = hash.sha256(source_bytes)
     local source_code = validateSource(source_bytes, script_path)
     local lexer = LuaLexer.new(source_code, script_path)
-    local requires = lexer:extractRequires()
+    lexer.roots = self.roots
+    local requires = {}
+    if not self.manual and not (self.roots_only and script_path == self.entry_script) then
+        requires = lexer:extractRequires()
+    end
+    if script_path == self.entry_script then
+        for _, root in ipairs(self.roots) do requires[#requires + 1] = root end
+    end
 
     self.stack[#self.stack + 1] = script_path
 
@@ -1877,7 +1921,7 @@ function DependencyAnalyzer:analyzeRecursive(script_path)
     local child_seen = {}
 
     for _, req in ipairs(requires) do
-        local inspected = self.resolver:inspect(req.name, script_path)
+        local inspected = req.inspected or self.resolver:inspect(req.name, script_path)
         local trace_item = self:recordTrace(script_path, req, inspected)
 
         if inspected.ok then

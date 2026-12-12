@@ -7,7 +7,7 @@ File:
     toolchain.lua
 Date:
 Updated:
-    2026-12-09
+    2026-12-12
 ]]
 
 local compat = require("luainstaller.compat")
@@ -140,6 +140,11 @@ local WINDOWS_RUNTIME_PREPARE = [=[
 #include <stdio.h>
 #include <string.h>
 #pragma comment(lib, "delayimp.lib")
+#ifdef LUAI_GUI
+#define LUAI_DLL_ERROR(...) luai_gui_error(__VA_ARGS__)
+#else
+#define LUAI_DLL_ERROR(...) fprintf(stderr, __VA_ARGS__)
+#endif
 static int luai_prepare_runtime(void)
 {
     wchar_t filename[32768];
@@ -147,17 +152,17 @@ static int luai_prepare_runtime(void)
     DWORD length = GetModuleFileNameW(NULL, filename, 32768);
     size_t offset = (size_t)length;
     if (!length || length >= 32768) {
-        fputs("luainstaller: cannot locate the executable's Lua runtime\n", stderr);
+        LUAI_DLL_ERROR("luainstaller: cannot locate the executable's Lua runtime\n");
         return 0;
     }
     while (offset && filename[offset - 1] != L'\\' && filename[offset - 1] != L'/') --offset;
     if (!offset || offset + sizeof(dll_name) / sizeof(dll_name[0]) > 32768) {
-        fputs("luainstaller: Lua runtime path is too long\n", stderr);
+        LUAI_DLL_ERROR("luainstaller: Lua runtime path is too long\n");
         return 0;
     }
     memcpy(filename + offset, dll_name, sizeof(dll_name));
     if (!LoadLibraryExW(filename, NULL, 0)) {
-        fprintf(stderr, "luainstaller: cannot load %ls beside the executable (Windows error %lu)\n",
+        LUAI_DLL_ERROR("luainstaller: cannot load %ls beside the executable (Windows error %lu)\n",
             dll_name, (unsigned long)GetLastError());
         return 0;
     }
@@ -461,7 +466,8 @@ local function discoverMsvc(host)
             library_root .. "/ucrt/" .. target_dir,
             library_root .. "/um/" .. target_dir,
         }, ";"):gsub("/", "\\"),
-        PATH = (binary_dir .. ";" .. tostring(os.getenv("PATH") or "")):gsub("/", "\\"),
+        PATH = (binary_dir .. ";" .. kits_root .. "/bin/" .. sdk_version .. "/" .. target_dir
+            .. ";" .. tostring(os.getenv("PATH") or "")):gsub("/", "\\"),
     }
     return {
         cc = cc,
@@ -1051,13 +1057,30 @@ local function appendWindowsCompatibilityDefines(arguments, config)
     end
 end
 
-local function appendWindowsSubsystem(arguments, config)
+local function appendWindowsSubsystem(arguments, config, app)
     if not config.host or config.host.os ~= "windows" then return true end
     local flags = windowsSubsystemFlags(
         config.profile and config.profile.target_arch or config.host.arch,
         config.compiler_family
     )
     if not flags then return false end
+    if app and app.windows_subsystem == "gui" then
+        if config.compiler_family == "msvc" then
+            flags[1] = flags[1]:gsub("CONSOLE", "WINDOWS")
+            flags[#flags + 1] = "/ENTRY:mainCRTStartup"
+            flags[#flags + 1] = "user32.lib"
+        else
+            flags[#flags + 1] = "-mwindows"
+            flags[#flags + 1] = "-luser32"
+        end
+    end
+    if app and app.windows_utf8_args then
+        flags[#flags + 1] = config.compiler_family == "msvc" and "shell32.lib" or "-lshell32"
+    end
+    if config.compiler_family ~= "msvc" and config.link_mode == "static" then
+        flags[#flags + 1] = "-static"
+        flags[#flags + 1] = "-static-libgcc"
+    end
     appendValues(arguments, flags)
     return true
 end
@@ -1184,6 +1207,9 @@ function M.compile(config, source_path, output_path, opts)
             object_dir .. "/" .. object_name
         ):gsub("/", "\\")
         arguments[#arguments + 1] = "/Fe:" .. output_path:gsub("/", "\\")
+        for _, file in ipairs(opts.objects or {}) do
+            arguments[#arguments + 1] = file:gsub("/", "\\")
+        end
         local linked = false
         for _, value in ipairs(config.link_args or {}) do
             arguments[#arguments + 1] = value:gsub("/", "\\")
@@ -1197,7 +1223,13 @@ function M.compile(config, source_path, output_path, opts)
             if not import then return false, import_err.error.message end
             arguments[#arguments + 1] = import:gsub("/", "\\")
         end
+        for _, name in ipairs(opts.libraries or {}) do
+            arguments[#arguments + 1] = name .. ".lib"
+        end
         arguments[#arguments + 1] = "/link"
+        if opts.application and opts.application.windows_resource then
+            arguments[#arguments + 1] = "/MANIFEST:NO"
+        end
         local delayed = delayedRuntimeName(config)
         if delayed then
             arguments[#arguments + 1] = "delayimp.lib"
@@ -1209,7 +1241,7 @@ function M.compile(config, source_path, output_path, opts)
         local machine = windowsMachine(config.profile.target_arch)
         if not machine then return false, "unsupported Windows linker architecture" end
         arguments[#arguments + 1] = "/MACHINE:" .. machine
-        if not appendWindowsSubsystem(arguments, config) then
+        if not appendWindowsSubsystem(arguments, config, opts.application) then
             return false, "unsupported Windows subsystem architecture"
         end
     else
@@ -1219,6 +1251,7 @@ function M.compile(config, source_path, output_path, opts)
         arguments[#arguments + 1] = source_path
         arguments[#arguments + 1] = "-o"
         arguments[#arguments + 1] = output_path
+        appendValues(arguments, opts.objects or {})
         if opts.rpath and opts.rpath ~= "" then
             arguments[#arguments + 1] = "-Wl,-rpath," .. opts.rpath
         end
@@ -1231,10 +1264,11 @@ function M.compile(config, source_path, output_path, opts)
         else
             for _, value in ipairs(config.link_args or {}) do arguments[#arguments + 1] = value end
         end
+        for _, name in ipairs(opts.libraries or {}) do arguments[#arguments + 1] = "-l" .. name end
         if config.host and config.host.os == "windows" then
             arguments[#arguments + 1] = "-Wl,--no-insert-timestamp"
         end
-        if not appendWindowsSubsystem(arguments, config) then
+        if not appendWindowsSubsystem(arguments, config, opts.application) then
             return false, "unsupported Windows subsystem architecture"
         end
     end
@@ -1360,13 +1394,19 @@ function M.compileStandalone(config, source_path, output_path, opts)
             object_dir .. "/" .. object_name
         ):gsub("/", "\\")
         arguments[#arguments + 1] = "/Fe:" .. output_path:gsub("/", "\\")
+        for _, file in ipairs(opts.objects or {}) do
+            arguments[#arguments + 1] = file:gsub("/", "\\")
+        end
         arguments[#arguments + 1] = "/link"
+        if opts.application and opts.application.windows_resource then
+            arguments[#arguments + 1] = "/MANIFEST:NO"
+        end
         arguments[#arguments + 1] = "/INCREMENTAL:NO"
         appendMsvcReproducibleLink(arguments, config)
         local machine = windowsMachine(config.profile.target_arch)
         if not machine then return false, "unsupported Windows linker architecture" end
         arguments[#arguments + 1] = "/MACHINE:" .. machine
-        if not appendWindowsSubsystem(arguments, config) then
+        if not appendWindowsSubsystem(arguments, config, opts.application) then
             return false, "unsupported Windows subsystem architecture"
         end
         if config.host and config.host.os == "windows" then
@@ -1378,12 +1418,13 @@ function M.compileStandalone(config, source_path, output_path, opts)
         arguments[#arguments + 1] = source_path
         arguments[#arguments + 1] = "-o"
         arguments[#arguments + 1] = output_path
+        appendValues(arguments, opts.objects or {})
         if config.host and config.host.os == "windows" then
             arguments[#arguments + 1] = "-static-libgcc"
             arguments[#arguments + 1] = "-Wl,--no-insert-timestamp"
             arguments[#arguments + 1] = "-ladvapi32"
         end
-        if not appendWindowsSubsystem(arguments, config) then
+        if not appendWindowsSubsystem(arguments, config, opts.application) then
             return false, "unsupported Windows subsystem architecture"
         end
     end
@@ -1503,7 +1544,10 @@ local function verifyStaticWindowsImage(executable, opts)
         end
     end
     local delayed = directory_count > 13 and u32(directories + 13 * 8) or 0
-    if delayed and delayed ~= 0 then return nil, "delayed DLL imports cannot verify static Lua" end
+    if delayed and delayed ~= 0 then
+        if not opts.imports then return nil, "delayed DLL imports cannot verify static Lua" end
+        opts.imports.delayed = true
+    end
     if directory_count < 2 then return true end
     local imports = u32(directories + 8)
     local import_size = u32(directories + 12)
@@ -1527,7 +1571,9 @@ local function verifyStaticWindowsImage(executable, opts)
         if not finish then return nil, "invalid imported DLL name" end
         finish = name_offset + finish - 1
         local name = data:sub(name_offset, finish - 1):lower()
-        if not SYSTEM_DLLS[name] and not extra_dlls[name] and not name:match("^api%-ms%-win%-%w[%w%-]*%.dll$")
+        if opts.imports then
+            opts.imports[#opts.imports + 1] = name
+        elseif not SYSTEM_DLLS[name] and not extra_dlls[name] and not name:match("^api%-ms%-win%-%w[%w%-]*%.dll$")
             and not name:match("^ext%-ms%-win%-%w[%w%-]*%.dll$") then
             return nil, label .. " imports a non-system DLL: " .. name
         end
@@ -1696,6 +1742,46 @@ local function macosDependencies(binary, inherited_rpaths, executable)
     end
     return dependencies, not unresolved_rpath,
         unresolved_rpath and "otool could not inspect LC_RPATH" or nil, rpaths
+end
+
+-- Check direct edges on the staged tree. ldd on the source machine cannot
+-- establish which relative search paths still work after relocation.
+function M.privateImports(config, file)
+    if config.host.os == "windows" then
+        local imports = {}
+        local ok, reason = verifyStaticWindowsImage(file, {imports=imports, max_bytes=1073741824})
+        if not ok then return nil, reason end
+        local records = {}
+        for _, name in ipairs(imports) do records[#records + 1] = {name=name} end
+        return records, imports.delayed and "Delay-loaded DLLs were not checked" or nil
+    end
+    if config.host.os == "macos" then
+        local records, checked, reason = macosDependencies(file, {})
+        if not checked then return nil, reason end
+        return records
+    end
+    local ok, text = process.outputCommand("readelf", {"-dW", file}, {LC_ALL="C"})
+    if not ok then return nil, "Cannot inspect dynamic section with readelf" end
+    local search = text:match("%(RUNPATH%)[^\n]*%[([^%]]*)%]") or text:match("%(RPATH%)[^\n]*%[([^%]]*)%]")
+    local paths = {}
+    for dir in (search or ""):gmatch("[^:]+") do
+        local relative = dir:gsub("^%$%{ORIGIN%}", "$ORIGIN")
+        if relative == "$ORIGIN" or relative:match("^%$ORIGIN/") then
+            paths[#paths + 1] = path.join(path.dirname(file), relative:sub(9))
+        end
+    end
+    local records = {}
+    for name in text:gmatch("%(NEEDED%)[^\n]*%[([^%]]+)%]") do
+        local selected
+        if not name:find("/", 1, true) then
+            for _, dir in ipairs(paths) do
+                local candidate = path.join(dir, name)
+                if fs.pathType(candidate) == "file" then selected = candidate break end
+            end
+        end
+        records[#records + 1] = {name=name, path=selected}
+    end
+    return records, nil, text:match("%(SONAME%)[^\n]*%[([^%]]+)%]")
 end
 
 local function inspectNativeDependencies(config, module_path, opts)

@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-16
 Updated:
-    2026-12-10
+    2026-12-12
 ]]
 
 local fs = require("luainstaller.fs")
@@ -164,6 +164,11 @@ end
 
 local function distributionFileEntry(entry)
     return {
+        kind = entry.kind,
+        name = entry.name,
+        symbol = entry.symbol,
+        object_path = entry.object_path,
+        object_hash = entry.object_hash,
         source_id = entry.source_id,
         destination_path = entry.destination_path,
         content_hash = entry.content_hash,
@@ -194,6 +199,8 @@ local function distributionTrace(manifest)
     for _, item in ipairs(manifest.trace or {}) do
         local record = {
             requested = item.requested,
+            declared_by = item.declared_by,
+            covered_by = copyValue(item.covered_by),
             classification = item.classification,
             selected_type = item.selected_type,
             reason = item.reason,
@@ -232,10 +239,20 @@ function M.distribution(manifest)
             )),
             destination_path = runtime.destination_path,
             link_mode = runtime.link_mode,
+            content_hash = runtime.content_hash,
         }
     end
     return {
         version = manifest.version,
+        onefile_mode = manifest.onefile_mode,
+        data = distributionEntries(manifest.data),
+        shared_libraries = distributionEntries(manifest.shared_libraries),
+        static_modules = distributionEntries(manifest.static_modules),
+        windows_resource = manifest.windows_resource and distributionFileEntry(manifest.windows_resource),
+        link_libraries = copyValue(manifest.link_libraries),
+        builtins = copyValue(manifest.builtins),
+        windows_subsystem = manifest.windows_subsystem,
+        windows_utf8_args = manifest.windows_utf8_args,
         hash_algorithm = manifest.hash_algorithm,
         entry = distributionFileEntry(manifest.entry),
         output = { mode = manifest.output and manifest.output.mode or "onedir" },
@@ -413,7 +430,15 @@ function M.build(opts)
     )
     if not entry_record then return entry_err end
     local manifest = {
-        version = 2,
+        version = 3,
+        data = dependencies.data or {},
+        shared_libraries = dependencies.shared_libraries or {},
+        static_modules = dependencies.static_modules or {},
+        windows_resource = dependencies.windows_resource,
+        link_libraries = opts.application and opts.application.link_libraries or {},
+        builtins = opts.application and opts.application.builtins or {},
+        windows_subsystem = opts.application and opts.application.windows_subsystem,
+        windows_utf8_args = opts.application and opts.application.windows_utf8_args,
         hash_algorithm = HASH_ALGORITHM,
         entry = entry_record,
         output = {
