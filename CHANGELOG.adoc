@@ -7,10 +7,14 @@ truth for the exact contents of a published version.
 
 == Unreleased
 
+== 1.9.1 - 2026-12-15
+
 === Changes
 
 * Direct-start single files support `--compression zlib`. The bootstrap
-  decompresses in memory. Exported source, archives, licenses and Windows
+  decompresses in memory. Building with compression requires zlib 1.2.9
+  or newer and matching headers. Use `--no-deduplicate` to disable byte
+  sharing. Exported source, archives, licenses and Windows
   resource objects retain their original bytes. The build report lists
   SHA-256 digests and sizes, and the manifest includes a relink command.
 * Use `--windows-version 5.0` to select x86 MinGW PE OS and subsystem
