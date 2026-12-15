@@ -1,8 +1,8 @@
 = luainstaller 1.9.1 打包缺口验收
 :sectanchors:
 
-2026-12-15。1.9.x 系列用于补齐应用打包缺口。本次记录对应 `3fc986e` 的开发快照。
-已发布的 `v1.9.0` 仍指向 `e30b1a0`。本轮没有发布、推送或更改 yaca 检出。
+2026-12-15。1.9.x 系列用于补齐应用打包缺口。应用实测使用 `3fc986e` 的开发快照，和发布标签之间只有审计记录与变更日志的差异。
+已发布的 `v1.9.0` 仍指向 `e30b1a0`。yaca 检出保持不变。
 
 == 固定输入与公开接口
 
@@ -78,7 +78,7 @@ Windows Server 2008 SP2 x64（6.0.6003），仅复制候选 exe 并核对摘要�
 yaca 可以保留静态库、资源、入口时间戳、最终 PE 和体积检查，移除为修改打包器而执行的
 `git archive`、`legacy_target()` 中的源码替换、`tools/relink.lua` 和 `tools/relink.c` 注入。
 打包过程无需 `yaca.test` 的压缩函数。保留 zlib、原生库编译和其他宿主测试需要的模块。
-先使用候选源码路径联调，正式发布后再更新锁定的标签和提交。
+下游可将依赖锁定到 `v1.9.1` 及下文记录的发布提交。
 
 == 回归与限制
 
@@ -96,4 +96,62 @@ yaca 可以保留静态库、资源、入口时间戳、最终 PE 和体积检�
   `distribution_licenses` 用 Git 中的 LF 版 `LICENSE` 取代本机 CRLF 副本后通过。
 * 本地 rockspec lint、独立安装、安装后的压缩程序、Lua 语法、Shell 语法和双语发布文档契约通过。
   当前 Win10 环境无 POSIX 工具链，`contract_docs.lua` 被 `mkdir -p` 阻塞，`smoke_all.lua` 被 `find` 和 `xargs` 阻塞。
-  尚未对本提交运行 GitHub Actions 正式矩阵，未验证 Linux、其他 Lua ABI 或 LuaJIT 下的新增压缩路径。
+  发布提交的 Linux 作业已完整运行这两个套件。新增压缩路径另有 i686 MinGW 和官方 Lua 的 Linux 测试，未在 MSVC 或 LuaJIT 下单独验证压缩。
+
+== 发布验收
+
+`v1.9.1` 指向 `97452437f1fda01aec2b13190be686f3e4bfd101`。
+https://github.com/Water-Run/luainstaller/actions/runs/49447763609[主 CI 的 13 项作业]
+和 https://github.com/Water-Run/luainstaller/actions/runs/49447763650[固定 LuaJIT 的 5 项作业] 全部通过。
+主 CI 包含 Linux 与 Windows/MSVC 各五个 ABI、原生 Linux x86、Fedora 无头文件环境和本地套件。
+核对了 10 份官方 Lua 矩阵日志和 5 份 LuaJIT 矩阵日志。五份 Linux 官方 Lua 日志均包含
+`compact_onefile` 的恢复、导出和离线重链接结果，以及文档契约和综合冒烟测试的通过记录。
+
+=== GitHub 下载
+
+在 Win10 上将候选源码 rock 安装到独立目录，rockspec lint 和两个命令的版本检查通过。
+按标签重建的附件与候选文件逐字节一致。将
+https://github.com/Water-Run/luainstaller/releases/tag/v1.9.1[GitHub Release]
+的五个附件下载到新的空目录，`sha256sum -c SHA256SUMS` 的四个载荷均为 `OK`，
+所有附件的 SHA-256 也与 GitHub 记录一致。
+
+[cols="3,5",options="header"]
+|===
+|附件 |SHA-256
+|`SHA256SUMS` |`be890829d4d2d978a1c836a8fa2bedc11e25f4a0a20021b85b67c27fc2662f7f`
+|`luainstaller-1.9.1-1.rockspec` |`db6b51c97eede2e5c7faa6f9ed832c2579690d588639410ac9f9b3e54caef5b7`
+|`luainstaller-1.9.1-1.src.rock` |`9e82983fc36e31929ba84cc898319753f416c67fa8b91980010d23be4f7cc243`
+|`luainstaller-1.9.1.tar.gz` |`73a99e15840785e6f89bd9e9aea006797d3a99e51695e8376c47dae40f528f87`
+|`luainstaller-1.9.1.zip` |`146fcccaaef5fd0d5266e52fce5dba21e2acf9eee6470d1b3065805792d9ba34`
+|===
+
+=== LuaRocks 上传和公开安装
+
+使用此次下载的两个文件上传，命令退出码为 0。
+
+[source,console]
+----
+$ luarocks upload luainstaller-1.9.1-1.rockspec luainstaller-1.9.1-1.src.rock
+Sending luainstaller-1.9.1-1.rockspec ...
+Sending luainstaller-1.9.1-1.src.rock ...
+Done: https://luarocks.org/modules/waterrun/luainstaller
+----
+
+从官方地址下载的 https://luarocks.org/luainstaller-1.9.1-1.rockspec[rockspec] 和
+https://luarocks.org/luainstaller-1.9.1-1.src.rock[源码 rock] 与 GitHub 的文件逐字节一致。
+Lua 5.1 到 5.5 的五份索引均将 `1.9.1-1` 列为最新版。此前 17 个带源码 rock 的 GitHub 版本
+都已收录，公开下载的摘要均与对应发布附件一致。
+
+在 Win10 x64、Lua 5.5.1、LuaRocks 3.13.0 下分别使用独立安装目录与缓存，
+只指定 `--only-server=https://luarocks.org` 作为来源，不传版本号。
+两次安装都下载了 `https://luarocks.org/luainstaller-1.9.1-1.src.rock`。
+
+[cols="2,3,2,4",options="header"]
+|===
+|初始状态 |安装结果 |`luai -v` |`luainstaller version` 首行
+|空目录 |`1.9.1-1` |`luai 1.9.1` |`luainstaller 1.9.1  LGPL 3.0 by WaterRun`
+|`1.9.0-1` |`1.9.1-1`，旧版已移除 |`luai 1.9.1` |`luainstaller 1.9.1  LGPL 3.0 by WaterRun`
+|===
+
+两次安装的 Lua API 版本均为 `1.9.1`。分别逐字节核对 34 个 Lua 模块和两个命令脚本，
+与发布归档一致。核验后已清理 Win10 临时安装目录。
