@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local bundler = require("luainstaller.bundler")
@@ -360,12 +360,85 @@ static DWORD luai_file_attributes(const char *path) {
     return result;
 }
 
+static int luai_win_error(const char *stage, DWORD code) {
+    fprintf(stderr, "luainstaller-onefile: %s (Windows error %lu)\n", stage, (unsigned long)code);
+    SetLastError(code);
+    return -1;
+}
+
+/* Resolve export-only APIs lazily. A direct-start program must not depend on
+ * SDDL support until the caller explicitly requests the materials. */
+static SECURITY_ATTRIBUTES luai_security;
+static PSID luai_user_sid;
+static PACL luai_private_dacl;
+
+static SECURITY_ATTRIBUTES *luai_private_security(void) {
+    typedef BOOL (WINAPI *sid_fn)(PSID, LPSTR *);
+    typedef BOOL (WINAPI *descriptor_fn)(LPCSTR, DWORD, PSECURITY_DESCRIPTOR *, PULONG);
+    union { FARPROC proc; sid_fn call; } sid;
+    union { FARPROC proc; descriptor_fn call; } descriptor;
+    HANDLE token = NULL;
+    TOKEN_USER *user = NULL;
+    DWORD size = 0, error = ERROR_SUCCESS;
+    BOOL present, defaulted;
+    PSECURITY_DESCRIPTOR sd = NULL;
+    HMODULE module;
+    LPSTR name = NULL;
+    char sddl[1024];
+    int length;
+    const char *stage = "query current user";
+
+    if (luai_security.lpSecurityDescriptor) return &luai_security;
+    module = GetModuleHandleW(L"advapi32.dll");
+    sid.proc = module ? GetProcAddress(module, "ConvertSidToStringSidA") : NULL;
+    descriptor.proc = module ? GetProcAddress(module, "ConvertStringSecurityDescriptorToSecurityDescriptorA") : NULL;
+    if (!sid.proc || !descriptor.proc) {
+        luai_win_error("private export requires Windows SDDL support", ERROR_PROC_NOT_FOUND);
+        return NULL;
+    }
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) goto failed;
+    GetTokenInformation(token, TokenUser, NULL, 0, &size);
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || !size) goto failed;
+    user = (TOKEN_USER *)LocalAlloc(LPTR, size);
+    if (!user || !GetTokenInformation(token, TokenUser, user, size, &size)) goto failed;
+    stage = "prepare private security descriptor";
+    if (!sid.call(user->User.Sid, &name)) goto failed;
+    length = snprintf(sddl, sizeof(sddl), "O:%sD:P(A;OICI;FA;;;%s)(A;OICI;FA;;;SY)", name, name);
+    if (length < 0 || (size_t)length >= sizeof(sddl)) {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        goto failed;
+    }
+    if (!descriptor.call(sddl, SDDL_REVISION_1, &sd, NULL)
+        || !GetSecurityDescriptorOwner(sd, &luai_user_sid, &defaulted)
+        || !GetSecurityDescriptorDacl(sd, &present, &luai_private_dacl, &defaulted)) goto failed;
+    if (!luai_user_sid || !EqualSid(user->User.Sid, luai_user_sid) || !present || !luai_private_dacl) {
+        SetLastError(ERROR_INVALID_SECURITY_DESCR);
+        goto failed;
+    }
+    luai_security.nLength = sizeof(luai_security);
+    luai_security.lpSecurityDescriptor = sd;
+    sd = NULL;
+    goto done;
+failed:
+    error = GetLastError();
+done:
+    if (sd) LocalFree(sd);
+    if (name) LocalFree(name);
+    if (user) LocalFree(user);
+    if (token) CloseHandle(token);
+    if (!luai_security.lpSecurityDescriptor) {
+        luai_win_error(stage, error);
+        return NULL;
+    }
+    return &luai_security;
+}
+
 static BOOL luai_create_directory(const char *path) {
     wchar_t *wide = luai_windows_path(path);
     BOOL result;
     DWORD error;
     if (!wide) return FALSE;
-    result = CreateDirectoryW(wide, NULL);
+    result = CreateDirectoryW(wide, &luai_security);
     error = GetLastError(); free(wide); SetLastError(error);
     return result;
 }
@@ -376,16 +449,6 @@ static BOOL luai_delete_file(const char *path) {
     DWORD error;
     if (!wide) return FALSE;
     result = DeleteFileW(wide);
-    error = GetLastError(); free(wide); SetLastError(error);
-    return result;
-}
-
-static BOOL luai_remove_directory(const char *path) {
-    wchar_t *wide = luai_windows_path(path);
-    BOOL result;
-    DWORD error;
-    if (!wide) return FALSE;
-    result = RemoveDirectoryW(wide);
     error = GetLastError(); free(wide); SetLastError(error);
     return result;
 }
@@ -461,59 +524,24 @@ struct luai_pinned_objects {
 };
 
 static int luai_harden_private_handle(HANDLE handle) {
-    HANDLE token = NULL;
-    TOKEN_USER *token_user = NULL;
-    DWORD token_size = 0;
     PSID owner = NULL;
-    PSECURITY_DESCRIPTOR current_sd = NULL;
-    PSECURITY_DESCRIPTOR private_sd = NULL;
-    PACL private_dacl = NULL;
-    BOOL dacl_present = FALSE;
-    BOOL dacl_defaulted = FALSE;
-    LPSTR sid_text = NULL;
-    BYTE administrators_sid[SECURITY_MAX_SID_SIZE];
-    DWORD administrators_sid_size = sizeof(administrators_sid);
-    BOOL is_administrator = FALSE;
-    char sddl[1024];
+    PSECURITY_DESCRIPTOR sd = NULL;
     DWORD status;
-    int result = -1;
-
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) goto cleanup;
-    GetTokenInformation(token, TokenUser, NULL, 0, &token_size);
-    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) goto cleanup;
-    token_user = (TOKEN_USER *)LocalAlloc(LPTR, token_size);
-    if (!token_user) goto cleanup;
-    if (!GetTokenInformation(token, TokenUser, token_user, token_size, &token_size)) goto cleanup;
+    if (!luai_private_security()) return -1;
     status = GetSecurityInfo(handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
-                             &owner, NULL, NULL, NULL, &current_sd);
-    if (status != ERROR_SUCCESS || !owner) goto cleanup;
-    if (!EqualSid(owner, token_user->User.Sid)) {
-        if (!CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL,
-                                administrators_sid, &administrators_sid_size)) goto cleanup;
-        if (!CheckTokenMembership(NULL, administrators_sid, &is_administrator)
-            || !is_administrator || !EqualSid(owner, administrators_sid)) goto cleanup;
+                             &owner, NULL, NULL, NULL, &sd);
+    if (status != ERROR_SUCCESS) return luai_win_error("inspect owner", status);
+    if (!owner || !EqualSid(owner, luai_user_sid)) {
+        LocalFree(sd);
+        return luai_win_error("verify owner", ERROR_INVALID_OWNER);
     }
-    if (!ConvertSidToStringSidA(token_user->User.Sid, &sid_text)) goto cleanup;
-    if (snprintf(sddl, sizeof(sddl), "O:%sD:P(A;OICI;FA;;;%s)(A;OICI;FA;;;SY)",
-                 sid_text, sid_text) < 0) goto cleanup;
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorA(
-            sddl, SDDL_REVISION_1, &private_sd, NULL)) goto cleanup;
-    if (!GetSecurityDescriptorDacl(private_sd, &dacl_present, &private_dacl, &dacl_defaulted)
-        || !dacl_present || !private_dacl) goto cleanup;
+    LocalFree(sd);
+    /* No ownership transfer. Apply the protected ACL to that same open object. */
     status = SetSecurityInfo(handle, SE_FILE_OBJECT,
-                             OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
-                                 | PROTECTED_DACL_SECURITY_INFORMATION,
-                             token_user->User.Sid, NULL, private_dacl, NULL);
-    if (status != ERROR_SUCCESS) goto cleanup;
-    result = 0;
-
-cleanup:
-    if (sid_text) LocalFree(sid_text);
-    if (private_sd) LocalFree(private_sd);
-    if (current_sd) LocalFree(current_sd);
-    if (token_user) LocalFree(token_user);
-    if (token) CloseHandle(token);
-    return result;
+                             DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                             NULL, NULL, luai_private_dacl, NULL);
+    if (status != ERROR_SUCCESS) return luai_win_error("protect DACL", status);
+    return 0;
 }
 
 static void luai_close_pins(struct luai_pinned_objects *pins) {
@@ -526,6 +554,10 @@ static void luai_close_pins(struct luai_pinned_objects *pins) {
     pins->handles = NULL;
     pins->count = 0;
     pins->capacity = 0;
+    if (luai_security.lpSecurityDescriptor) LocalFree(luai_security.lpSecurityDescriptor);
+    luai_security.lpSecurityDescriptor = NULL;
+    luai_user_sid = NULL;
+    luai_private_dacl = NULL;
 }
 
 static int luai_retain_pin(struct luai_pinned_objects *pins, HANDLE handle) {
@@ -555,17 +587,21 @@ static int luai_open_pinned_directory(const char *path, int make_private,
     HANDLE handle;
     BY_HANDLE_FILE_INFORMATION info;
     DWORD access = FILE_READ_ATTRIBUTES | FILE_TRAVERSE;
-    if (make_private) access |= READ_CONTROL | WRITE_DAC | WRITE_OWNER;
+    if (make_private) access |= READ_CONTROL | WRITE_DAC;
     handle = luai_open_file(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE,
                          NULL, OPEN_EXISTING,
                          FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
                          NULL);
-    if (handle == INVALID_HANDLE_VALUE) return -1;
-    if (!GetFileInformationByHandle(handle, &info)
-        || !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+    if (handle == INVALID_HANDLE_VALUE) return luai_win_error("open directory", GetLastError());
+    if (!GetFileInformationByHandle(handle, &info)) {
+        DWORD error = GetLastError();
+        CloseHandle(handle);
+        return luai_win_error("inspect directory", error);
+    }
+    if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
         || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
         CloseHandle(handle);
-        return -1;
+        return luai_win_error("reject unsafe directory", ERROR_DIRECTORY);
     }
     if (make_private && luai_harden_private_handle(handle) != 0) {
         CloseHandle(handle);
@@ -576,7 +612,7 @@ static int luai_open_pinned_directory(const char *path, int make_private,
 #endif
 
 static int luai_ensure_private_dir(const char *path) {
-    if (luai_mkdir_one(path) != 0) return -1;
+    if (luai_mkdir_one(path) != 0) return luai_win_error("create private directory", GetLastError());
 #ifdef _WIN32
     {
         DWORD attrs = luai_file_attributes(path);
@@ -708,11 +744,16 @@ static HANDLE luai_open_regular_file(const char *path, DWORD access, DWORD shari
                                 NULL);
     BY_HANDLE_FILE_INFORMATION info;
     if (handle == INVALID_HANDLE_VALUE) return INVALID_HANDLE_VALUE;
-    if (!GetFileInformationByHandle(handle, &info)
-        || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-        || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
-        || (info.dwFileAttributes & FILE_ATTRIBUTE_DEVICE)) {
+    if (!GetFileInformationByHandle(handle, &info)) {
+        DWORD error = GetLastError();
         CloseHandle(handle);
+        SetLastError(error);
+        return INVALID_HANDLE_VALUE;
+    }
+    if (info.nNumberOfLinks != 1 || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY
+        | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE))) {
+        CloseHandle(handle);
+        SetLastError(ERROR_INVALID_DATA);
         return INVALID_HANDLE_VALUE;
     }
     return handle;
@@ -721,21 +762,22 @@ static HANDLE luai_open_regular_file(const char *path, DWORD access, DWORD shari
 static int luai_handle_matches(HANDLE handle, const unsigned char *expected,
                                size_t expected_size) {
     unsigned char buffer[8192];
-    LARGE_INTEGER start;
     size_t offset = 0;
-    start.QuadPart = 0;
-    if (!SetFilePointerEx(handle, start, NULL, FILE_BEGIN)) return -1;
+    if (SetFilePointer(handle, 0, NULL, FILE_BEGIN) != 0)
+        return luai_win_error("rewind file", GetLastError());
     while (offset < expected_size) {
         size_t remaining = expected_size - offset;
         DWORD wanted = (DWORD)(remaining < sizeof(buffer) ? remaining : sizeof(buffer));
         DWORD got = 0;
-        if (!ReadFile(handle, buffer, wanted, &got, NULL)) return -1;
+        if (!ReadFile(handle, buffer, wanted, &got, NULL))
+            return luai_win_error("read existing file", GetLastError());
         if (got != wanted || memcmp(buffer, expected + offset, wanted) != 0) return 0;
         offset += got;
     }
     {
         DWORD got = 0;
-        if (!ReadFile(handle, buffer, 1, &got, NULL)) return -1;
+        if (!ReadFile(handle, buffer, 1, &got, NULL))
+            return luai_win_error("read file end", GetLastError());
         return got == 0 ? 1 : 0;
     }
 }
@@ -745,36 +787,25 @@ static int luai_pin_matching_file(const char *path, const unsigned char *expecte
                                   struct luai_pinned_objects *pins) {
     HANDLE handle = luai_open_regular_file(
         path,
-        GENERIC_READ | FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC | WRITE_OWNER,
+        GENERIC_READ | FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC,
         FILE_SHARE_READ
     );
     int matches;
     if (handle == INVALID_HANDLE_VALUE) {
         DWORD status = GetLastError();
-        return status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND ? 0 : -1;
+        return status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND
+            ? 0 : luai_win_error("open existing file", status);
+    }
+    if (luai_harden_private_handle(handle) != 0) {
+        CloseHandle(handle);
+        return -1;
     }
     matches = luai_handle_matches(handle, expected, expected_size);
-    if (matches != 1 || luai_harden_private_handle(handle) != 0) {
+    if (matches != 1) {
         CloseHandle(handle);
         return matches == 0 ? 0 : -1;
     }
     return luai_retain_pin(pins, handle) == 0 ? 1 : -1;
-}
-
-static int luai_remove_unsafe_existing(const char *path) {
-    DWORD attrs = luai_file_attributes(path);
-    if (attrs == INVALID_FILE_ATTRIBUTES) {
-        DWORD status = GetLastError();
-        return status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND ? 0 : -1;
-    }
-    if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) {
-        if (attrs & FILE_ATTRIBUTE_DIRECTORY) {
-            return luai_remove_directory(path) ? 0 : -1;
-        }
-        return luai_delete_file(path) ? 0 : -1;
-    }
-    if ((attrs & FILE_ATTRIBUTE_DIRECTORY) || (attrs & FILE_ATTRIBUTE_DEVICE)) return -1;
-    return 0;
 }
 
 #endif
@@ -1131,7 +1162,6 @@ static int luai_write_file(struct luai_pinned_objects *pins, const char *bundle_
     (void)executable;
     if (luai_parent_dir(parent, sizeof(parent), path) != 0) return -1;
     if (luai_pin_relative_parents(bundle_dir, relative, previous, pins) != 0) return -1;
-    if (luai_remove_unsafe_existing(path) != 0) return -1;
     matches = luai_pin_matching_file(path, data, size, pins);
     if (matches != 0) return matches == 1 ? 0 : -1;
     for (attempt = 0; attempt < 100; ++attempt) {
@@ -1141,38 +1171,48 @@ static int luai_write_file(struct luai_pinned_objects *pins, const char *bundle_
         file = luai_open_file(
             temporary,
             GENERIC_READ | GENERIC_WRITE | FILE_READ_ATTRIBUTES
-                | READ_CONTROL | WRITE_DAC | WRITE_OWNER,
+                | READ_CONTROL | WRITE_DAC,
             FILE_SHARE_READ | FILE_SHARE_DELETE,
-            NULL,
+            &luai_security,
             CREATE_NEW,
             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
             NULL
         );
         if (file != INVALID_HANDLE_VALUE) break;
-        if (GetLastError() != ERROR_FILE_EXISTS && GetLastError() != ERROR_ALREADY_EXISTS) return -1;
+        if (GetLastError() != ERROR_FILE_EXISTS && GetLastError() != ERROR_ALREADY_EXISTS)
+            return luai_win_error("create private file", GetLastError());
     }
-    if (file == INVALID_HANDLE_VALUE) return -1;
+    if (file == INVALID_HANDLE_VALUE) return luai_win_error("reserve private file", ERROR_FILE_EXISTS);
     while (offset < size) {
         size_t remaining = size - offset;
         DWORD wanted = (DWORD)(remaining < 1048576 ? remaining : 1048576);
         DWORD wrote = 0;
-        if (!WriteFile(file, data + offset, wanted, &wrote, NULL) || wrote != wanted) {
+        BOOL ok = WriteFile(file, data + offset, wanted, &wrote, NULL);
+        if (!ok || wrote != wanted) {
+            DWORD error = ok ? ERROR_WRITE_FAULT : GetLastError();
             CloseHandle(file);
             luai_delete_file(temporary);
-            return -1;
+            return luai_win_error("write private file", error);
         }
         offset += wrote;
     }
-    if (!FlushFileBuffers(file) || luai_harden_private_handle(file) != 0) {
+    if (!FlushFileBuffers(file)) {
+        DWORD error = GetLastError();
+        CloseHandle(file);
+        luai_delete_file(temporary);
+        return luai_win_error("flush private file", error);
+    }
+    if (luai_harden_private_handle(file) != 0) {
         CloseHandle(file);
         luai_delete_file(temporary);
         return -1;
     }
     if (!luai_move_file(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DWORD error = GetLastError();
         CloseHandle(file);
         matches = luai_pin_matching_file(path, data, size, pins);
         luai_delete_file(temporary);
-        return matches == 1 ? 0 : -1;
+        return matches == 1 ? 0 : luai_win_error("publish private file", error);
     }
     if (!CloseHandle(file)) return -1;
     return luai_pin_matching_file(path, data, size, pins) == 1 ? 0 : -1;
@@ -1258,10 +1298,12 @@ static int luai_extract_all(char *bundle_dir, size_t bundle_dir_size
     if (luai_join(base, sizeof(base), temp_root, cache_name) != 0) return -1;
     if (luai_join(bundle_dir, bundle_dir_size, base, LUAI_PAYLOAD_ID) != 0) return -1;
 #ifdef _WIN32
+    if (!luai_private_security()) return -1;
     if (luai_pin_absolute_chain(temp_root, pins) != 0) return -1;
     if (luai_ensure_private_dir(base) != 0
         || luai_open_pinned_directory(base, 1, pins) != 0) return -1;
-    if (luai_material_root && !luai_create_directory(bundle_dir)) return -1;
+    if (luai_material_root && !luai_create_directory(bundle_dir))
+        return luai_win_error("create export directory", GetLastError());
     if (luai_ensure_private_dir(bundle_dir) != 0
         || luai_open_pinned_directory(bundle_dir, 1, pins) != 0) return -1;
 #else

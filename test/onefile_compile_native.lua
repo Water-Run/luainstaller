@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-14
 Updated:
-    2026-10-20
+    2026-12-15
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -93,6 +93,21 @@ int main(int argc, char **argv) {
     local protected, output = process.outputCommand(probe, {reserved, moved})
     assert(protected, output)
     assert(fs.pathType(reserved) == "directory" and fs.pathType(moved) == "missing")
+
+    local acl = path.join(root, "export-acl.exe")
+    local destination = path.join(root, "acl-parent")
+    assert(fs.makeDirectory(destination))
+    assert(fs.writeFile(probe_source, "#define main luai_extractor_entrypoint\n"
+        .. extractor_source .. "\n#undef main\n" .. assert(fs.readFile("test/fixtures/windows_export_acl.c"))))
+    compiled, compiler_output = toolchain.compileStandalone(compiler, probe_source, acl, {work_dir=root})
+    assert(compiled, compiler_output)
+    local function run(command, args)
+        local ok, text, status = process.outputCommand(command, args)
+        assert(ok, command .. " exited " .. tostring(status.code) .. ": " .. text)
+    end
+    run(acl, {destination, "setup"})
+    run(out, {"--luainstaller-extract", destination})
+    run(acl, {destination, "check"})
 end
 local first_bytes = assert(fs.readRegularFile(out))
 assert(fs.removeFile(out))
