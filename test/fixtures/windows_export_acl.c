@@ -38,8 +38,19 @@ int main(int argc, char **argv) {
     SECURITY_ATTRIBUTES sa;
     char descriptor[1024], base[4096], target[4096];
     int n;
+    TOKEN_PRIVILEGES privileges;
+    const char *rights[] = {"SeTakeOwnershipPrivilege", "SeBackupPrivilege", "SeRestorePrivilege"};
+    unsigned int i;
     if (argc != 3) return 10;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return 11;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &token)) return 11;
+    /* SSH can give an administrator these privileges even with a deny ACE.
+     * Disable them only in this fixture's process before checking access. */
+    privileges.PrivilegeCount = 1;
+    privileges.Privileges[0].Attributes = 0;
+    for (i = 0; i < sizeof(rights) / sizeof(rights[0]); ++i) {
+        if (!LookupPrivilegeValueA(NULL, rights[i], &privileges.Privileges[0].Luid)
+            || !AdjustTokenPrivileges(token, FALSE, &privileges, 0, NULL, NULL)) return 26;
+    }
     if (!GetTokenInformation(token, TokenUser, user, sizeof(buffer), &count)) return 12;
     CloseHandle(token);
     if (!ConvertSidToStringSidA(user->User.Sid, &sid)) return 13;
@@ -61,6 +72,10 @@ int main(int argc, char **argv) {
         file = CreateFileA(base, WRITE_OWNER, FILE_SHARE_READ | FILE_SHARE_WRITE,
             NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
         if (file != INVALID_HANDLE_VALUE || GetLastError() != ERROR_ACCESS_DENIED) return 19;
+    } else if (!strcmp(argv[2], "export")) {
+        char *args[] = {argv[0], "--luainstaller-extract", argv[1], NULL};
+        LocalFree(sa.lpSecurityDescriptor);
+        return luai_extractor_entrypoint(3, args);
     } else {
         struct luai_pinned_objects pins = {NULL, 0, 0};
         if (!private_access(base, user->User.Sid)) return 20;
@@ -75,6 +90,16 @@ int main(int argc, char **argv) {
         file = CreateFileA(target, READ_CONTROL, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
         if (file == INVALID_HANDLE_VALUE || luai_harden_private_handle(file) == 0) return 25;
         CloseHandle(file);
+        /* Exercise the foreign-owner rejection without changing the owner
+         * of any filesystem object or requiring take-ownership rights. */
+        {
+            BYTE other[SECURITY_MAX_SID_SIZE];
+            DWORD size = sizeof(other);
+            if (!CreateWellKnownSid(WinLocalSystemSid, NULL, other, &size)) return 27;
+            luai_user_sid = other;
+            if (luai_pin_matching_file(target, (const unsigned char *)"abc", 3, &pins) != -1) return 28;
+            luai_user_sid = NULL;
+        }
         luai_close_pins(&pins);
     }
     LocalFree(sa.lpSecurityDescriptor);

@@ -106,8 +106,16 @@ int main(int argc, char **argv) {
         assert(ok, command .. " exited " .. tostring(status.code) .. ": " .. text)
     end
     run(acl, {destination, "setup"})
-    run(out, {"--luainstaller-extract", destination})
+    run(acl, {destination, "export"})
     run(acl, {destination, "check"})
+    local fixture = dofile("test/support/windows_fixture.lua")(root)
+    local redirect = path.join(root, "redirect")
+    local victim = path.join(root, "outside")
+    assert(fs.makeDirectory(victim))
+    run(fixture, {"junction", redirect, victim})
+    local followed = process.outputCommand(out, {"--luainstaller-extract", redirect})
+    assert(not followed and #assert(fs.listTree(victim)) == 0)
+    assert(fs.removeFile(redirect))
 end
 local first_bytes = assert(fs.readRegularFile(out))
 assert(fs.removeFile(out))
