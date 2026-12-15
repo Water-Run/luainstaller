@@ -706,6 +706,9 @@ run_version() {
     "$lua" test/moon_interruption.lua
     "$lua" test/moon_reproducibility.lua
     "$lua" test/onefile_modes.lua
+    if [ "$(uname -s)" = Linux ] && [ -z "${TERMUX_VERSION:-}" ]; then
+        "$lua" test/compact_onefile.lua
+    fi
     "$lua" test/resource_bounds.lua
     "$lua" test/dependency_limits.lua
     "$lua" test/logger_order.lua

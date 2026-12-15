@@ -44,6 +44,12 @@ function M.normalize(opts, target)
             return invalid("windows_version", "requires 5.0 and a native x86 MinGW toolchain")
         end
     end
+    if opts.compression ~= nil and opts.compression ~= "none" and opts.compression ~= "zlib" then
+        return invalid("compression", "must be none or zlib")
+    end
+    if opts.deduplicate ~= nil and (type(opts.deduplicate) ~= "boolean" or opts.compression ~= "zlib") then
+        return invalid("deduplicate", "requires a boolean and compression set to zlib")
+    end
     if opts.gc_sections ~= nil and type(opts.gc_sections) ~= "boolean" then
         return invalid("gc_sections", "must be a boolean")
     end
@@ -192,6 +198,7 @@ end
 local function collect(opts, resolver)
     local state = {opts=opts, count=0, limit=opts.max_input_entries or 4096}
     local plan = {roots={}, data={}, shared_libraries={}, static_modules={}, bytes=0,
+        compression=opts.compression, deduplicate=opts.deduplicate,
         windows_version=opts.windows_version, gc_sections=opts.gc_sections,
         windows_subsystem=opts.windows_subsystem, windows_utf8_args=opts.windows_utf8_args,
         link_libraries=opts.link_libraries, builtins=opts.builtins}

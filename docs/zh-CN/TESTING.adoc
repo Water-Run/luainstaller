@@ -56,6 +56,8 @@ LUA=${LUA:-lua}
 "$LUA" test/moon_interruption.lua
 "$LUA" test/moon_reproducibility.lua
 "$LUA" test/onefile_modes.lua
+# 需要 zlib 1.2.9 或更高版本的头文件和匹配的静态库
+"$LUA" test/compact_onefile.lua
 "$LUA" test/resource_bounds.lua
 "$LUA" test/dependency_limits.lua
 "$LUA" test/logger_order.lua
@@ -190,6 +192,11 @@ x86_64 生成 C 代码和 PE 审计
 
 |`test/onefile_modes.lua`
 |自动及显式模式、无可写临时目录启动和材料重链接
+
+|`test/compact_onefile.lua`
+|压缩引导脚本、损坏输入、存储回退、原始 SHA-256 和离线重链接。
+原生 x86 MinGW 还检查 PE 5.0 版本并验证 windres 对象的无损还原。
+MSVC 使用 `zlibstatic.lib`，Windows 矩阵用 `LUAI_ZLIB_PREFIX` 指定包含 `include/` 和 `lib/` 的目录。
 
 |`test/resource_bounds.lua`
 |单个源码和总量上限、无效上限及空文件读取

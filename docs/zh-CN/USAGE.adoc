@@ -89,6 +89,28 @@ luai -b app/main.lua --file-mode no-extract -o build/app
 想从头开始，就删除输出目录。`luainstaller` 会原地重建自己生成的
 输出，但不会覆盖你手工修改过的目录，也不会覆盖不是它创建的目录。
 
+[#usage-compression]
+== 减小免解包程序
+
+`--compression zlib` 压缩 Lua 引导脚本和保留的重链接文件。
+程序启动时只在内存里还原引导脚本。其他文件等到显式导出时才还原。
+
+[source,bash]
+----
+luai -b app/main.lua --file-mode no-extract --compression zlib -o build/app
+----
+
+构建机需要 zlib 1.2.9 或更高版本的头文件和静态库。
+MinGW 使用 `libz.a`，MSVC 使用 `zlibstatic.lib`。省略压缩选项时无需安装 zlib。
+
+如果能逐字节还原原件，打包器会复用重复的引导脚本和资源数据。
+需要对比单独压缩的效果时，加上 `--no-deduplicate`。
+Lua API 的对应写法是 `compression = "zlib"` 和 `deduplicate = false`。
+
+开启 `--verbose` 后，每行 `material` 依次列出 SHA-256、原始字节数、
+存储字节数、存储方式和路径。构建 API 返回 `materials.files` 和
+`manifest.relink`。需要机器可读的记录时，用 `luainstaller build --format json`。
+
 [#usage-discovery]
 == 依赖是如何被发现的
 
@@ -175,14 +197,17 @@ print(result.executable)
 == Windows 桌面应用
 
 选择相互匹配的解释器、编译器和 Lua 库。多个 C 源文件先编成静态库。
-本例使用 `build\prefix` 下的静态 Lua，模块导出 `luaopen_yaca_native`。
+本例使用 32 位 MinGW、静态 Lua 和 zlib，模块导出 `luaopen_yaca_native`。准备好资源和库后，在应用根目录运行。
 
 [source,bat]
 ----
 luai -b src\main.lua --file-mode no-extract --lua-prefix build\prefix ^
-  --static-module yaca.native=build\libyaca.a --windows-subsystem gui ^
-  --windows-resource native\yaca.rc --link-library ws2_32 ^
-  --link-library ole32 --link-library uuid -o build\yaca.exe
+  --static-module yaca.native=build\prefix\lib\libyaca.a --max-deps 200 ^
+  --windows-subsystem gui --windows-resource native\yaca.rc ^
+  --windows-version 5.0 --gc-sections --compression zlib ^
+  --link-library ws2_32 --link-library ole32 --link-library uuid ^
+  --link-library gdi32 --link-library comctl32 --link-library comdlg32 ^
+  --link-library z -o build\yaca.exe
 ----
 
 在 Lua 里调用 `require("yaca.native")`。直接传入单个 C 源文件时，还需要匹配的 Lua 头文件。

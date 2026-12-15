@@ -164,7 +164,9 @@ local function cleanupDirectory(path_value, failure)
     return failure or cleanup_err
 end
 
-local function collectFiles(root, target_os, limit)
+-- The inventory pass only needs filenames and modes. Read and hash the
+-- originals once the list itself has been written into the staging tree.
+local function collectFiles(root, target_os, limit, inventory_only)
     limit = limit or 134217728
     local inventory, inventory_err = fs.listTree(root)
     if not inventory then
@@ -207,6 +209,12 @@ local function collectFiles(root, target_os, limit)
     table.sort(relative_paths)
 
     local files = {}
+    if inventory_only then
+        for _, rel in ipairs(relative_paths) do
+            files[#files + 1] = {path=rel, executable=fs.isExecutable(path.join(root, rel))}
+        end
+        return files
+    end
     local payload_hash = hash.newSha256()
     local total_bytes = 0
     for _, rel in ipairs(relative_paths) do
@@ -1256,6 +1264,7 @@ static int luai_temp_root(char *out, size_t out_size) {
 #endif
 }
 
+/* @RESTORE_SOURCE@ */
 static const char *luai_material_root;
 
 static int luai_extract_all(char *bundle_dir, size_t bundle_dir_size
@@ -1336,6 +1345,11 @@ static int luai_extract_all(char *bundle_dir, size_t bundle_dir_size
     bundle_len = strlen(bundle_dir);
     for (i = 0; i < LUAI_FILE_COUNT; ++i) {
         char target[4096];
+        int write_status;
+        const unsigned char *bytes = luai_files[i].data;
+#ifdef LUAI_PACKED_EXPORT
+        unsigned char *owned = NULL;
+#endif
         if (!luai_path_is_safe_relative(luai_files[i].path)) {
             fprintf(stderr, "luainstaller-onefile: unsafe path %s\n", luai_files[i].path);
             extract_result = -1;
@@ -1351,16 +1365,26 @@ static int luai_extract_all(char *bundle_dir, size_t bundle_dir_size
             extract_result = -1;
             break;
         }
-#ifdef _WIN32
-        if (luai_write_file(pins, bundle_dir, luai_files[i].path,
-                            i ? luai_files[i - 1].path : NULL, target,
-                            luai_files[i].data, luai_files[i].size,
-                            luai_files[i].executable) != 0) {
-#else
-        if (luai_write_relative_file(payload_fd, target, luai_files[i].path,
-                                     luai_files[i].data, luai_files[i].size,
-                                     luai_files[i].executable) != 0) {
+#ifdef LUAI_PACKED_EXPORT
+        if (!luai_material_root || luai_restore_material(i, &bytes, &owned) != 0) {
+            free(owned);
+            fprintf(stderr, "luainstaller-onefile: damaged export material %s\n", luai_files[i].path);
+            extract_result = -1;
+            break;
+        }
 #endif
+#ifdef _WIN32
+        write_status = luai_write_file(pins, bundle_dir, luai_files[i].path,
+                                       i ? luai_files[i - 1].path : NULL, target,
+                                       bytes, luai_files[i].size, luai_files[i].executable);
+#else
+        write_status = luai_write_relative_file(payload_fd, target, luai_files[i].path,
+                                                bytes, luai_files[i].size, luai_files[i].executable);
+#endif
+#ifdef LUAI_PACKED_EXPORT
+        free(owned);
+#endif
+        if (write_status != 0) {
             fprintf(stderr, "luainstaller-onefile: cannot extract %s\n", luai_files[i].path);
             extract_result = -1;
             break;
@@ -1650,14 +1674,24 @@ local function generateExtractorSource(inner_exe, app)
     lines[#lines + 1] = "};"
     lines[#lines + 1] = "#define LUAI_INNER_EXE " .. cString(inner_exe)
     lines[#lines + 1] = '#include "payload.inc"'
+    local source = EXTRACTOR_TEMPLATE
+    if app and app.compression == "zlib" then
+        source = source:gsub("/%* @RESTORE_SOURCE@ %*/", function()
+            return require("luainstaller.compression").restoreSource
+        end)
+    end
     lines[#lines + 1] = app and app.windows_subsystem == "gui"
-        and ("#define LUAI_OUTER_GUI 1\n" .. require("luainstaller.launcher").guiErrors(EXTRACTOR_TEMPLATE))
-        or EXTRACTOR_TEMPLATE
+        and ("#define LUAI_OUTER_GUI 1\n" .. require("luainstaller.launcher").guiErrors(source))
+        or source
     return table.concat(lines, "\n\n")
 end
 
-local function generatePayloadInclude(files, payload_id, write)
+local function generatePayloadInclude(files, payload_id, write, packed)
     emitFileArrays(files, write)
+    if packed then
+        write("\n")
+        require("luainstaller.compression").emitTable(files, write)
+    end
     local lines = { "" }
     lines[#lines + 1] = "#define LUAI_PAYLOAD_ID " .. cString(payload_id)
     lines[#lines + 1] = "#define LUAI_FILE_COUNT " .. tostring(#files)
@@ -1730,7 +1764,23 @@ local function compileExtractor(c_path, exe_path, profile, opts, stage_dir)
     return nil
 end
 
-local function noExtractSource(stage_dir, staged, limit)
+local function storeMaterials(stage_dir, staged, limit, packer, linked)
+    local files, identity = collectFiles(stage_dir, nil, limit)
+    if not files then return nil, identity end
+    if staged.materials and staged.materials.id ~= identity then
+        return nil, makeError("SourceChangedError", "Relink materials changed before the fallback link")
+    end
+    staged.materials = require("luainstaller.compression").store(files, identity, packer, linked)
+    local payload_path = path.join(stage_dir, ".luai/build/payload.inc")
+    local written, write_error = fs.writeChunks(payload_path, function(write)
+        generatePayloadInclude(files, identity, write, packer)
+    end, math.min(1073741824, (limit or 134217728) * 7))
+    if not written then return nil, type(write_error) == "table" and result.fromThrown(write_error)
+        or makeError("FilesystemError", "Cannot embed relinking materials", {path=payload_path, cause=write_error}) end
+    return true
+end
+
+local function noExtractSource(stage_dir, staged, limit, packer)
     local material_dir = path.join(stage_dir, ".luai/build")
     -- Avoid rewriting identifiers inside user-supplied module names.
     local glue = [[#if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
@@ -1744,6 +1794,12 @@ local function noExtractSource(stage_dir, staged, limit)
 #define main luai_program_main
 #include "launcher.c"
 #undef main
+#ifdef LUAI_PACKED_EXPORT
+static const unsigned char *luai_bootstrap_view(size_t *size) {
+    *size = luai_bootstrap_size;
+    return luai_bootstrap;
+}
+#endif
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "--luainstaller-extract") == 0)
         return luai_materials_main(argc, argv);
@@ -1756,24 +1812,23 @@ int main(int argc, char **argv) {
         or writeFile(source_path, glue)
         or writeFile(path.join(material_dir, "payload-files.lua"), "return {}\n")
     if err then return nil, err end
+    local linked
+    if packer and packer.share and staged.manifest.windows_resource then
+        linked, err = readFile(staged.executable, limit)
+        if not linked then return nil, err end
+    end
     local removed, remove_error = fs.removeFile(staged.executable)
     if not removed then return nil, makeError("FilesystemError", "Cannot remove the intermediate program", {
         path=staged.executable, cause=remove_error,
     }) end
     local manifest_path = path.join(material_dir, "payload-files.lua")
-    local provisional, provisional_error = collectFiles(stage_dir, nil, limit)
+    local provisional, provisional_error = collectFiles(stage_dir, nil, limit, true)
     if not provisional then return nil, provisional_error end
     err = writeFile(manifest_path, serializePayloadFiles(provisional))
     if err then return nil, err end
     provisional = nil
-    local files, identity = collectFiles(stage_dir, nil, limit)
-    if not files then return nil, identity end
-    local payload_path = path.join(material_dir, "payload.inc")
-    local written, write_error = fs.writeChunks(payload_path, function(write)
-        generatePayloadInclude(files, identity, write)
-    end, math.min(1073741824, (limit or 134217728) * 7))
-    if not written then return nil, type(write_error) == "table" and result.fromThrown(write_error)
-        or makeError("FilesystemError", "Cannot embed relinking materials", {path=payload_path, cause=write_error}) end
+    local written, failure = storeMaterials(stage_dir, staged, limit, packer, linked)
+    if not written then return nil, failure end
     return source_path
 end
 
@@ -1819,6 +1874,38 @@ local function selectFileMode(opts, profile)
         })
 end
 
+local function linkProgram(config, manifest, source, executable, work, root)
+    local compiled, output, command = toolchain.compile(config, source, executable, {
+        work_dir=work, exporter=true, application=manifest,
+        libraries=manifest and manifest.link_libraries,
+        objects=require("luainstaller.native_build").objects(manifest, root),
+    })
+    if not compiled then
+        return makeError("CompilationFailedError", "Cannot compile the non-extracting program", {
+            output=output, command=command,
+        })
+    end
+end
+
+-- The final link can move or transform a section. Only publish shared storage
+-- if *both* images reproduce the original object, regardless of their RVAs.
+local function verifySharedResource(packer, staged, executable, limit, root)
+    local object, err = readFile(path.join(root, packer.resource), limit)
+    if not object then return err end
+    local image, image_err = readFile(executable, 1073741824)
+    if not image then return image_err end
+    local span, reason = require("luainstaller.binary_info").resourceSpan(object, image)
+    if span then return end
+
+    local payload = path.join(root, ".luai/build/payload.inc")
+    if not fs.removeFile(payload) or not fs.removeFile(executable) then
+        return makeError("FilesystemError", "Cannot replace the provisional resource link", {path=executable})
+    end
+    packer.resource, packer.resource_fallback = nil, "final-" .. reason
+    local _, failure = storeMaterials(root, staged, limit, packer)
+    return failure
+end
+
 local function bundleOnefile(opts, lifecycle)
     opts = opts or {}
     local profile, profile_err = platform.profile({
@@ -1850,6 +1937,14 @@ local function bundleOnefile(opts, lifecycle)
     end
     local selected_mode, selection_error, static_toolchain, selection_reason = selectFileMode(opts, profile)
     if not selected_mode then return selection_error end
+    local packer
+    if opts.manifest and opts.manifest.compression == "zlib" then
+        if selected_mode ~= "no-extract" then
+            return makeError("UnsupportedOnefileModeError", "zlib compression requires no-extract mode", {
+                option="compression", reason=selection_reason, onefile_mode=selected_mode,
+            })
+        end
+    end
     if opts.manifest then opts.manifest.onefile_mode = selected_mode end
     local work_dir, work_err = createPrivateDirectory("onefile-work")
     if not work_dir then
@@ -1864,7 +1959,12 @@ local function bundleOnefile(opts, lifecycle)
         return cleanupDirectory(work_dir, err)
     end
 
+    if opts.manifest and opts.manifest.compression == "zlib" then
+        packer, err = require("luainstaller.compression").prepare(static_toolchain, build_dir, opts.manifest)
+        if not packer then return cleanupDirectory(work_dir, err) end
+    end
     local staged = bundler.bundleOnedir({
+        packer = packer,
         native_toolchain = static_toolchain,
         -- Extracting applications may still link a static-only Lua prefix.
         static_fallback = selected_mode == "extract" and selection_reason ~= "static-lua-unavailable",
@@ -1901,7 +2001,7 @@ local function bundleOnefile(opts, lifecycle)
         ))
     end
     if selected_mode == "no-extract" then
-        c_path, err = noExtractSource(stage_dir, staged, opts.max_bundle_bytes)
+        c_path, err = noExtractSource(stage_dir, staged, opts.max_bundle_bytes, packer)
         if not c_path then return cleanupDirectory(work_dir, err) end
     else
         local inner_exe = staged_executable:sub(#stage_root + 2)
@@ -1924,7 +2024,7 @@ local function bundleOnefile(opts, lifecycle)
         if err then
             return cleanupDirectory(work_dir, err)
         end
-        local provisional_files, provisional_err = collectFiles(stage_dir, profile.target_os, opts.max_bundle_bytes)
+        local provisional_files, provisional_err = collectFiles(stage_dir, profile.target_os, opts.max_bundle_bytes, true)
         if not provisional_files then
             return cleanupDirectory(work_dir, provisional_err)
         end
@@ -1967,16 +2067,13 @@ local function bundleOnefile(opts, lifecycle)
     local staged_exe = output_stage and normalizePath(output_stage .. "/artifact" .. (profile.executable_suffix or "")) or nil
     if not err then
         if selected_mode == "no-extract" then
-            if profile.target_os == "windows" then
-                static_toolchain.link_args[#static_toolchain.link_args + 1] =
-                    static_toolchain.compiler_family == "msvc" and "advapi32.lib" or "-ladvapi32"
+            err = linkProgram(static_toolchain, opts.manifest, c_path, staged_exe, build_dir, stage_dir)
+            if not err and packer and packer.resource then
+                err = verifySharedResource(packer, staged, staged_exe, opts.max_bundle_bytes, stage_dir)
+                if not err and packer.resource_fallback then
+                    err = linkProgram(static_toolchain, opts.manifest, c_path, staged_exe, build_dir, stage_dir)
+                end
             end
-            local compiled, compiler_output, command = toolchain.compile(static_toolchain, c_path,
-                staged_exe, {work_dir=build_dir, application=opts.manifest, libraries=opts.manifest and opts.manifest.link_libraries,
-                    objects=require("luainstaller.native_build").objects(opts.manifest, stage_dir)})
-            if not compiled then err = makeError("CompilationFailedError", "Cannot compile the non-extracting program", {
-                output=compiler_output, command=command,
-            }) end
             -- The probe proved the Lua link; the final program must import only
             -- Windows system DLLs as well, since nothing is extracted beside it.
             if not err and profile.target_os == "windows" then
@@ -2052,6 +2149,7 @@ local function bundleOnefile(opts, lifecycle)
         mode = "onefile",
         onefile_mode = selected_mode,
         selection_reason = selection_reason,
+        materials = staged.materials,
         entry = opts.entry,
         out = out_path,
         executable = out_path,

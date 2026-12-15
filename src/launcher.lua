@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-16
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local cgen = require("luainstaller.cgen")
@@ -231,13 +231,38 @@ static int luai_push_arg(lua_State *L, int argc, char **argv)
     return 1;
 }
 
-static int luai_load_bootstrap(lua_State *L)
+static int luai_parse_bootstrap(lua_State *L, const unsigned char *data, size_t length)
 {
 #if LUAI_LUA_ABI == 501
-    if (luai_bootstrap_size > 0 && luai_bootstrap[0] == 0x1b) return LUA_ERRSYNTAX;
-    return luaL_loadbuffer(L, (const char *)luai_bootstrap, luai_bootstrap_size, "@luainstaller-bootstrap");
+    if (length > 0 && data[0] == 0x1b) {
+        lua_pushliteral(L, "binary bootstrap is not supported");
+        return LUA_ERRSYNTAX;
+    }
+    return luaL_loadbuffer(L, (const char *)data, length, "@luainstaller-bootstrap");
 #else
-    return luaL_loadbufferx(L, (const char *)luai_bootstrap, luai_bootstrap_size, "@luainstaller-bootstrap", "t");
+    return luaL_loadbufferx(L, (const char *)data, length, "@luainstaller-bootstrap", "t");
+#endif
+}
+
+static int luai_load_bootstrap(lua_State *L)
+{
+#ifdef LUAI_BOOTSTRAP_BYTES
+    uLongf length = LUAI_BOOTSTRAP_BYTES;
+    uLong used = (uLong)luai_bootstrap_size;
+    unsigned char *source = (unsigned char *)malloc(length);
+    int status;
+    if (!source || uncompress2(source, &length, luai_bootstrap, &used) != Z_OK
+        || length != LUAI_BOOTSTRAP_BYTES || used != luai_bootstrap_size
+        || crc32(0, source, (uInt)length) != LUAI_BOOTSTRAP_CRC) {
+        free(source);
+        lua_pushliteral(L, "cannot restore compressed application bootstrap");
+        return LUA_ERRSYNTAX;
+    }
+    status = luai_parse_bootstrap(L, source, (size_t)length);
+    free(source);
+    return status;
+#else
+    return luai_parse_bootstrap(L, luai_bootstrap, luai_bootstrap_size);
 #endif
 }
 
@@ -457,12 +482,36 @@ function M.generateSource(opts, writer)
         "#endif",
         "#include <stddef.h>",
     }, "\n\n") .. "\n\n")
+    if opts.packer then
+        local packed, crc = opts.packer.compress(bootstrap)
+        opts.packer.bootstrap = packed
+        opts.packer.report.bootstrap = {original_bytes=#bootstrap, stored_bytes=#packed,
+            sha256=require("luainstaller.hash").sha256(bootstrap)}
+        write("#include <zlib.h>\n#define LUAI_BOOTSTRAP_BYTES " .. #bootstrap .. "UL\n"
+            .. "#define LUAI_BOOTSTRAP_CRC 0x" .. crc .. "UL\n")
+        bootstrap = packed
+    end
     emitBytes("luai_bootstrap", bootstrap, write)
     write("\n\n" .. template .. "\n\n")
     if not writer then return table.concat(chunks) end
     return true
 end
 
+
+-- Only omit an exact copy of the initializer emitted by this generator.
+function M.bootstrapSpan(source, data)
+    if not data or #data == 0 then return nil, "missing-bootstrap" end
+    local chunks = {}
+    emitBytes("luai_bootstrap", data, function(chunk) chunks[#chunks + 1] = chunk end)
+    local initializer = table.concat(chunks)
+    local start = source:find(initializer, 1, true)
+    local header = initializer:find("\n", 1, true)
+    local length = #data * 6 + 4 * math.ceil(#data / 12)
+    if not start or not header or initializer:sub(header + length + 1, header + length + 2) ~= "};" then
+        return nil, "unrecognized-initializer"
+    end
+    return {method="bootstrap", offset=start - 1 + header, length=length}
+end
 
 M.generate = M.generateSource
 

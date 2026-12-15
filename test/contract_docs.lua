@@ -60,7 +60,7 @@ local function check_cli_surfaces_contract()
         end
         assert_contains((read_file("luainstaller.1"):gsub("\\%-", "-")), flag)
     end
-    assert(seen == 14)
+    assert(seen == 16)
     for _, option in ipairs({"--runtime-timeout", "--max-source-bytes",
         "--max-bundle-bytes", "--max-trace-bytes"}) do
         assert_contains(out, option)

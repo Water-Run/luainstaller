@@ -228,6 +228,13 @@ Select the Windows subsystem. The default is console.
 .BI \-\-windows\-version " 5.0"
 Set the x86 MinGW PE OS and subsystem versions to 5.0. Check the runtime and imports on your target.
 .TP
+.BI \-\-compression " none|zlib"
+Compress the bootstrap and relinking files in a no-extract program. The default is none.
+Building with zlib needs matching headers and a static library, version 1.2.9 or later.
+.TP
+.B \-\-no\-deduplicate
+Disable byte sharing for zlib builds. Verbose output reports each original hash and stored size.
+.TP
 .B \-\-gc\-sections
 Ask the linker to discard unused sections.
 .TP

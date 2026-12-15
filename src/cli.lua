@@ -67,6 +67,7 @@ local function installSourcePreloads()
         "luainstaller.binary_info",
         "luainstaller.application",
         "luainstaller.native_build",
+        "luainstaller.compression",
         "luainstaller.analyzer",
         "luainstaller.logger",
         "luainstaller.manifest",
@@ -128,6 +129,9 @@ local function installSourcePreloads()
     end
     package.preload["luainstaller.native_build"] = package.preload["luainstaller.native_build"] or function()
         return dofile(sourcePath("native_build.lua"))
+    end
+    package.preload["luainstaller.compression"] = package.preload["luainstaller.compression"] or function()
+        return dofile(sourcePath("compression.lua"))
     end
     package.preload["luainstaller.analyzer"] = package.preload["luainstaller.analyzer"] or function()
         return dofile(sourcePath("analyzer.lua"))
@@ -193,6 +197,8 @@ local application_options = {
     {"--builtin", "builtins", "list", "NAME", "Declare a module supplied by the runtime."},
     {"--link-library", "link_libraries", "list", "NAME", "Link a library in the given order."},
     {"--windows-subsystem", "windows_subsystem", "string", "MODE", "Select console or gui."},
+    {"--compression", "compression", "string", "METHOD", "Use none or zlib for direct-start single files."},
+    {"--no-deduplicate", "deduplicate", false, "", "Compress without sharing embedded data."},
     {"--windows-version", "windows_version", "string", "5.0", "Set PE OS and subsystem versions (x86 MinGW)."},
     {"--gc-sections", "gc_sections", true, "", "Discard unused sections during linking."},
     {"--windows-resource", "windows_resource", "string", "FILE.rc", "Compile Windows application resources."},
@@ -850,6 +856,22 @@ local function renderClassicTrace(result)
 end
 
 local function renderBundleDiagnostics(result, verbose)
+    if verbose and result.materials then
+        local report = result.materials
+        present.write("payload-sha256: " .. report.id .. "\n")
+        if report.bootstrap then
+            local boot = report.bootstrap
+            present.write(string.format("bootstrap: %s %d %d\n", boot.sha256, boot.original_bytes, boot.stored_bytes))
+        end
+        for _, item in ipairs(report.files) do
+            present.write(string.format("material: %s %d %d %s %s%s\n",
+                item.sha256, item.original_bytes, item.stored_bytes, item.method,
+                present.visible(item.path), item.fallback_reason and (" [" .. item.fallback_reason .. "]") or ""))
+        end
+        if result.manifest and result.manifest.relink then
+            present.write("relink: " .. present.encodeJson(result.manifest.relink) .. "\n")
+        end
+    end
     if verbose and result.toolchain then
         local selected = result.toolchain
         present.write(string.format("toolchain: %s; %s; Lua declarations: %s\n",

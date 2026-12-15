@@ -10,7 +10,7 @@ File:
 Date:
     2026-12-09
 Updated:
-    2026-12-09
+    2026-12-15
 ]]
 
 local fs = require("luainstaller.fs")
@@ -212,6 +212,59 @@ function M.executableMachine(path)
     if head and head:sub(1, 2) == "MZ" then return M.peMachine(path) end
     if head and head == "\127ELF" then return M.elfMachine(path) end
     return nil, "unrecognized executable format"
+end
+
+-- Return the resource directory bytes only when they occupy a complete
+-- mapped PE32 section. The unlinked object is always the authority.
+local function resourceDirectory(image)
+    if type(image) ~= "string" or #image < 64 or image:sub(1, 2) ~= "MZ" then return end
+    local pe = u32le(image, 60)
+    if pe < 64 or pe + 144 > #image or image:sub(pe + 1, pe + 4) ~= "PE\0\0"
+        or u16le(image, pe + 4) ~= 332 or u16le(image, pe + 24) ~= 267 then return end
+    local count, optional = u16le(image, pe + 6), u16le(image, pe + 20)
+    if optional < 120 or count > 96 or u32le(image, pe + 116) < 3 then return end
+    local rva, size = u32le(image, pe + 136), u32le(image, pe + 140)
+    local first = pe + 24 + optional
+    if first + count * 40 > #image or rva == 0 or rva + size > u32le(image, pe + 80) then return end
+    for section = first, first + (count - 1) * 40, 40 do
+        if u32le(image, section + 12) == rva and image:sub(section + 1, section + 8) == ".rsrc\0\0\0" then
+            local offset = u32le(image, section + 20)
+            if size <= u32le(image, section + 16) and size <= u32le(image, section + 8)
+                and offset >= first + count * 40 and offset + size <= #image then
+                return image:sub(offset + 1, offset + size), rva
+            end
+        end
+    end
+end
+
+-- Prove that no changes except the declared i386 DIR32NB additions are
+-- needed. Unknown layouts and link-time transformations use full storage.
+function M.resourceSpan(object, image)
+    local header = 60
+    if #object < header or u16le(object, 0) ~= 332 or u16le(object, 2) ~= 1
+        or u16le(object, 16) ~= 0 or object:sub(21, 28) ~= ".rsrc\0\0\0"
+        or u32le(object, 40) ~= header then return nil, "unsupported-coff" end
+    local length, reloc, count = u32le(object, 36), u32le(object, 44), u16le(object, 52)
+    if length < 4 or reloc ~= header + length or count == 65535
+        or reloc + count * 10 > #object then return nil, "invalid-relocation-table" end
+    local linked, rva = resourceDirectory(image)
+    if not linked or #linked < length then return nil, "unsupported-pe-resources" end
+    local next_byte = 0
+    for i = 0, count - 1 do
+        local entry = reloc + 10 * i
+        local pos = u32le(object, entry)
+        if pos < next_byte or pos + 4 > length or u16le(object, entry + 8) ~= 7
+            or u32le(object, entry + 4) ~= 0 then return nil, "unsupported-relocation" end
+        if object:sub(header + next_byte + 1, header + pos) ~= linked:sub(next_byte + 1, pos)
+            or u32le(object, header + pos) + rva ~= u32le(linked, pos) then
+            return nil, "resource-bytes-differ"
+        end
+        next_byte = pos + 4
+    end
+    if object:sub(header + next_byte + 1, reloc) ~= linked:sub(next_byte + 1, length) then
+        return nil, "resource-bytes-differ"
+    end
+    return {offset=header, length=length, method="resource"}
 end
 
 return M

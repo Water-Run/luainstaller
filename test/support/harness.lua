@@ -9,7 +9,7 @@ File:
 Date:
     2026-06-27
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local M = {}
@@ -105,6 +105,7 @@ local PRELOADS = {
     { "luainstaller.binary_info", "src/binary_info.lua" },
     { "luainstaller.application", "src/application.lua" },
     { "luainstaller.native_build", "src/native_build.lua" },
+    { "luainstaller.compression", "src/compression.lua" },
     { "luainstaller.logger", "src/logger.lua" },
     { "luainstaller.analyzer", "src/analyzer.lua" },
     { "luainstaller.discovery", "src/discovery.lua" },

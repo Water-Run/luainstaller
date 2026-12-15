@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-14
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -34,6 +34,7 @@ package.preload["luainstaller.native_profile"] = function() return dofile("src/n
 package.preload["luainstaller.binary_info"] = function() return dofile("src/binary_info.lua") end
 package.preload["luainstaller.application"] = function() return dofile("src/application.lua") end
 package.preload["luainstaller.native_build"] = function() return dofile("src/native_build.lua") end
+package.preload["luainstaller.compression"] = function() return dofile("src/compression.lua") end
 package.preload["luainstaller.analyzer"] = function() return dofile("src/analyzer.lua") end
 package.preload["luainstaller.logger"] = function() return dofile("src/logger.lua") end
 package.preload["luainstaller.manifest"] = function() return dofile("src/manifest.lua") end

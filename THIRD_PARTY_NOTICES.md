@@ -40,6 +40,13 @@ https://codeload.github.com/LuaJIT/LuaJIT/tar.gz/2a8e017ef1ece6a95b983ffca073d30
 The bundle manifest records its selected runtime kind, version and build
 configuration. Distributors should retain provenance for any downstream patches.
 
+## Optional zlib compression
+
+Direct-start programs built with `--compression zlib` use zlib by Jean-loup
+Gailly and Mark Adler. The build uses the target toolchain's zlib headers
+and library. Keep the version and license notice for the copy you use.
+Upstream source and license are available at https://zlib.net/.
+
 ## luainstaller generated runtime and launcher
 
 luainstaller is distributed under `LGPL-3.0-or-later`. Generated bundles carry

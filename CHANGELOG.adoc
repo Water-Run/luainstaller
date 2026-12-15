@@ -7,6 +7,20 @@ truth for the exact contents of a published version.
 
 == Unreleased
 
+=== Changes
+
+* Direct-start single files support `--compression zlib`. The bootstrap
+  decompresses in memory. Exported source, archives, licenses and Windows
+  resource objects retain their original bytes. The build report lists
+  SHA-256 digests and sizes, and the manifest includes a relink command.
+* Use `--windows-version 5.0` to select x86 MinGW PE OS and subsystem
+  versions, and `--gc-sections` to discard unused sections.
+* Windows exports can protect files owned by the current user without
+  requesting ownership changes. Export failures identify the operation
+  and Windows error code.
+* Windows builds retry temporary sharing and lock conflicts when removing
+  completed Lua ABI probes.
+
 == 1.9.0 - 2026-12-12
 
 === Changes

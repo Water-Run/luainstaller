@@ -1216,10 +1216,16 @@ local function checkApplicationImage(ok, output, command, file, opts)
     return ok, output, command
 end
 
-function M.compile(config, source_path, output_path, opts)
-    opts = opts or {}
-    local header_dir, header_err = compileHeaderDirectory(config, output_path, opts)
-    if not header_dir then return false, header_err end
+local function appendZlib(arguments, config)
+    if config.host.os == "windows" or config.host.os == "macos" then
+        -- MinGW uses -static. On macOS zlib is a system library.
+        arguments[#arguments + 1] = "-lz"
+    else
+        appendValues(arguments, {"-Wl,-Bstatic", "-lz", "-Wl,-Bdynamic"})
+    end
+end
+
+local function programArguments(config, source_path, output_path, opts, header_dir)
     local arguments = {}
     if config.compiler_family == "msvc" then
         appendValues(arguments, MSVC_COMPILE_FLAGS)
@@ -1249,8 +1255,12 @@ function M.compile(config, source_path, output_path, opts)
             if not import then return false, import_err.error.message end
             arguments[#arguments + 1] = import:gsub("/", "\\")
         end
+        if opts.exporter then arguments[#arguments + 1] = "advapi32.lib" end
         for _, name in ipairs(opts.libraries or {}) do
             arguments[#arguments + 1] = name .. ".lib"
+        end
+        if opts.application and opts.application.compression == "zlib" then
+            arguments[#arguments + 1] = "zlibstatic.lib"
         end
         arguments[#arguments + 1] = "/link"
         if opts.application and opts.application.windows_resource then
@@ -1290,7 +1300,18 @@ function M.compile(config, source_path, output_path, opts)
         else
             for _, value in ipairs(config.link_args or {}) do arguments[#arguments + 1] = value end
         end
-        for _, name in ipairs(opts.libraries or {}) do arguments[#arguments + 1] = "-l" .. name end
+        if opts.exporter and config.host.os == "windows" then arguments[#arguments + 1] = "-ladvapi32" end
+        local compressed = opts.application and opts.application.compression == "zlib"
+        local linked_zlib = false
+        for _, name in ipairs(opts.libraries or {}) do
+            if name == "z" and compressed then
+                appendZlib(arguments, config)
+                linked_zlib = true
+            else
+                arguments[#arguments + 1] = "-l" .. name
+            end
+        end
+        if compressed and not linked_zlib then appendZlib(arguments, config) end
         if config.host and config.host.os == "windows" then
             arguments[#arguments + 1] = "-Wl,--no-insert-timestamp"
         end
@@ -1298,6 +1319,43 @@ function M.compile(config, source_path, output_path, opts)
             return false, "unsupported Windows subsystem architecture"
         end
     end
+    return arguments
+end
+
+-- Use the same argument builder for the relink instructions. Record portable
+-- paths relative to the export root, with the matching Lua archive beside it.
+function M.relinkRecipe(config, manifest, objects)
+    local local_config = {}
+    for key, value in pairs(config) do local_config[key] = value end
+    local runtime = path.basename(config.static_library_path)
+    local_config.link_args = {}
+    for _, arg in ipairs(config.link_args) do
+        local library = arg:match("^%-l(.+)$")
+        if arg == config.static_library_path or (library and runtime == "lib" .. library .. ".a") then
+            arg = runtime
+        elseif arg:match("^%-[IL]") then
+            -- The exported sources have their own headers. Require local
+            -- archives or the target compiler's library search path.
+            arg = nil
+        elseif path.isAbsolute(arg) then
+            arg = path.basename(arg)
+        end
+        if arg then local_config.link_args[#local_config.link_args + 1] = arg end
+    end
+    local output = "relinked" .. (config.executable_suffix or "")
+    local args, reason = programArguments(local_config, ".luai/build/no-extract.c", output, {
+        work_dir=".", application=manifest, libraries=manifest.link_libraries, exporter=true, objects=objects,
+    }, ".luai/build")
+    if not args then return nil, makeError("ToolchainError", reason) end
+    return {compiler=path.basename(config.cc), arguments=args, runtime=runtime, output=output}
+end
+
+function M.compile(config, source_path, output_path, opts)
+    opts = opts or {}
+    local header_dir, header_err = compileHeaderDirectory(config, output_path, opts)
+    if not header_dir then return false, header_err end
+    local arguments, reason = programArguments(config, source_path, output_path, opts, header_dir)
+    if not arguments then return false, reason end
     local ok, output = process.outputCommand(config.cc, arguments, config.environment, {
         timeout_seconds = compileTimeout(),
     })

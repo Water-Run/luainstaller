@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-18
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 return {
@@ -991,6 +991,13 @@ https://codeload.github.com/LuaJIT/LuaJIT/tar.gz/2a8e017ef1ece6a95b983ffca073d30
 The bundle manifest records its selected runtime kind, version and build
 configuration. Distributors should retain provenance for any downstream patches.
 
+## Optional zlib compression
+
+Direct-start programs built with `--compression zlib` use zlib by Jean-loup
+Gailly and Mark Adler. The build uses the target toolchain's zlib headers
+and library. Keep the version and license notice for the copy you use.
+Upstream source and license are available at https://zlib.net/.
+
 ## luainstaller generated runtime and launcher
 
 luainstaller is distributed under `LGPL-3.0-or-later`. Generated bundles carry
@@ -1018,8 +1025,8 @@ the license texts in `../licenses/`.
 == Included material
 
 * `launcher.c` is the exact generated launcher source used for the
-  inner executable. It contains the entry and bundled pure-Lua sources
-  as text.
+  inner executable. It contains the entry and bundled Lua sources, optionally
+  compressed with zlib.
 * `lua_min.h` contains the Lua API declarations used by `launcher.c`.
   Keep it beside the source when compiling.
 * `extractor.c`, when present in a onefile payload, is the corresponding
@@ -1050,6 +1057,30 @@ When MoonScript was used, `moon_sources/` contains the original application
 inputs. The generated Lua is already embedded in `launcher.c`; relinking that
 source doesn't require MoonScript. Changing MoonScript inputs requires `moonc`
 and a fresh luainstaller build.
+
+== Rebuilding a direct-start program
+
+From the directory printed by the export command, compare the files with
+`materials.files` in the build report. Each `sha256` covers the complete
+original file. Check the files before adding your own library or build outputs.
+
+. Read `relink` in `.luai/manifest.lua`. Put the matching static Lua archive
+  in the export root under the name in `relink.runtime`. Its SHA-256 appears
+  in `launcher.lua_runtime.content_hash`.
+. Regenerate the payload with the command below. The printed digest matches
+  `materials.id` for an unchanged export.
++
+[source,bash]
+----
+lua .luai/build/generate-onefile-payload.lua . .luai/build/payload.inc
+----
+. Run `relink.compiler` with the entries of `relink.arguments` in order,
+  each as a separate argument. The output name is `relink.output`.
+  A compressed bootstrap needs the same zlib headers and static library.
+
+The standalone generator stores complete copies of the files. The relinked
+program can be larger, but it can export the same originals again.
+For an explicit x86 PE 5.0 target, keep both version settings in the recipe.
 
 == Relinking the launcher
 

@@ -434,6 +434,16 @@ function Run-Version([hashtable]$Spec, [hashtable]$Msvc, [string]$LuaRocks) {
         'moon_interruption.lua','moon_reproducibility.lua','onefile_modes.lua')) {
         Invoke-Native $lua @((Join-Path 'test' $test))
     }
+    if ($env:LUAI_ZLIB_PREFIX) {
+        $oldInclude, $oldLib = $env:INCLUDE, $env:LIB
+        try {
+            $env:INCLUDE = "$(Join-Path $env:LUAI_ZLIB_PREFIX 'include');$oldInclude"
+            $env:LIB = "$(Join-Path $env:LUAI_ZLIB_PREFIX 'lib');$oldLib"
+            Invoke-Native $lua @('test/compact_onefile.lua')
+        } finally {
+            $env:INCLUDE, $env:LIB = $oldInclude, $oldLib
+        }
+    }
     Invoke-Native $LuaRocks @('lint','luainstaller-1.9.0-1.rockspec')
     "PASS host=$HostLabel lua=$version abi=Lua $abi"
 }

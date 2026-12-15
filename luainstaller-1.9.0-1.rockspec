@@ -52,6 +52,7 @@ build = {
             ["luainstaller.binary_info"] = "src/binary_info.lua",
             ["luainstaller.application"] = "src/application.lua",
             ["luainstaller.native_build"] = "src/native_build.lua",
+            ["luainstaller.compression"] = "src/compression.lua",
             ["luainstaller.analyzer"] = "src/analyzer.lua",
             ["luainstaller.compat"]   = "src/compat.lua",
             ["luainstaller.manifest"] = "src/manifest.lua",

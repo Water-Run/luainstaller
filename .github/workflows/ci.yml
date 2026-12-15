@@ -151,6 +151,7 @@ jobs:
           lua test/moon_interruption.lua
           lua test/moon_reproducibility.lua
           lua test/onefile_modes.lua
+          lua test/compact_onefile.lua
 
       - name: Comprehensive smoke audit
         run: lua test/smoke_all.lua
@@ -175,7 +176,7 @@ jobs:
           command -v cc
           command -v make
           sudo apt-get update
-          sudo apt-get install -y bubblewrap pkg-config libreadline-dev \
+          sudo apt-get install -y bubblewrap pkg-config libreadline-dev zlib1g-dev \
             unzip curl ca-certificates clang luajit gcc-mingw-w64-x86-64 \
             gcc-mingw-w64-i686
 

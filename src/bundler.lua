@@ -2246,7 +2246,12 @@ local function bundleOnedir(opts, lifecycle)
     local native_build = require("luainstaller.native_build")
     err = native_build.prepare(native_toolchain, manifest, out_dir, compiler_work_dir)
     if err then return abandon(err) end
+    if manifest.onefile_mode == "no-extract" then
+        manifest.relink, err = toolchain.relinkRecipe(native_toolchain, manifest, native_build.objects(manifest, "."))
+        if err then return abandon(err) end
+    end
     local generation_opts = {
+        packer = opts.packer,
         application = manifest,
         entry = entry,
         dependencies = dependencies,

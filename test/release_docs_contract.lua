@@ -77,6 +77,9 @@ for _, suite in ipairs({"entry_arguments", "packaging_paths", "application_bundl
     expect_contains("tools/test-lua-versions.ps1", "'" .. suite .. ".lua'")
     expect_contains("tools/luajit-suites.txt", suite)
 end
+for _, driver in ipairs({".github/workflows/ci.yml", "tools/test-lua-versions.sh", "tools/test-lua-versions.ps1"}) do
+    expect_contains(driver, "test/compact_onefile.lua")
+end
 expect_contains("tools/test-luajit.ps1", "test/windows_native.lua")
 
 local workflow = read_file(".github/workflows/ci.yml")
@@ -180,6 +183,11 @@ for _, prefix in ipairs({"docs/", "docs/zh-CN/"}) do
         expect_contains(prefix .. "USAGE.adoc", needle)
     end
     expect_contains(prefix .. "RELINKING.adoc", "object_path")
+    for _, key in ipairs({"--link-library z", "--compression zlib", "--no-deduplicate", "materials.files", "manifest.relink"}) do
+        expect_contains(prefix .. "USAGE.adoc", key)
+    end
+    expect_contains(prefix .. "RELINKING.adoc", "relink.arguments")
+    expect_contains(prefix .. "TESTING.adoc", "test/compact_onefile.lua")
     for _, needle in ipairs({"--file-mode", "auto", "extract", "no-extract", "moon_detect = false"}) do
         expect_contains(prefix .. "USAGE.adoc", needle)
     end

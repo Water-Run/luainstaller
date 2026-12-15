@@ -268,6 +268,8 @@ local ALLOWED_OPTIONS = {
     windows_subsystem = true,
     windows_version = true,
     gc_sections = true,
+    compression = true,
+    deduplicate = true,
     windows_resource = true,
     windows_utf8_args = true,
     shared_libraries = true,
@@ -534,6 +536,9 @@ local function analyzeContext(opts, config)
         if mode_err then
             return nil, mode_err
         end
+    end
+    if normalized.compression == "zlib" and config.default_mode and normalized.mode ~= "onefile" then
+        return nil, invalidOption("compression", "zlib compression requires single-file mode")
     end
     if config.recover_output and normalized.mode == "onedir" then
         local recovered = bundler.recoverOutput(normalized)

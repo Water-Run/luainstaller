@@ -94,6 +94,32 @@ To start fresh, delete the output folder. `luainstaller` rebuilds its own
 output in place, but it won't overwrite a folder you changed by hand or one
 it didn't create.
 
+[#usage-compression]
+== Smaller direct-start programs
+
+Use `--compression zlib` to compress the Lua bootstrap and the files kept for
+relinking. The program restores the bootstrap in memory at startup. It reads
+the other files only when you ask it to export them.
+
+[source,bash]
+----
+luai -b app/main.lua --file-mode no-extract --compression zlib -o build/app
+----
+
+This needs the headers and static library for zlib 1.2.9 or newer on the
+build machine. MinGW uses `libz.a` and MSVC uses `zlibstatic.lib`. Leave out
+the option to build without zlib.
+
+The packager shares duplicate bootstrap and resource bytes when it can
+restore the exact originals. Use `--no-deduplicate` to compare sizes with
+compression alone. The Lua options are `compression = "zlib"` and
+`deduplicate = false` for that comparison.
+
+With `--verbose`, each `material` line lists the SHA-256, original and
+stored byte counts, storage method and path. The build API returns
+`materials.files` and `manifest.relink`. For a machine-readable record
+use `luainstaller build --format json`.
+
 [#usage-discovery]
 == How dependencies are found
 
@@ -186,15 +212,19 @@ Keep the build output outside those directories.
 == Windows desktop applications
 
 Use a matching interpreter, compiler and Lua library. Build a static archive
-for a multi-file C module. This example assumes a static Lua installation in
-`build\prefix` and a module that exports `luaopen_yaca_native`.
+for a multi-file C module. This example uses 32-bit MinGW, static Lua and
+zlib, and an archive that exports `luaopen_yaca_native`. Run it from
+the application root with the resources and libraries in place.
 
 [source,bat]
 ----
 luai -b src\main.lua --file-mode no-extract --lua-prefix build\prefix ^
-  --static-module yaca.native=build\libyaca.a --windows-subsystem gui ^
-  --windows-resource native\yaca.rc --link-library ws2_32 ^
-  --link-library ole32 --link-library uuid -o build\yaca.exe
+  --static-module yaca.native=build\prefix\lib\libyaca.a --max-deps 200 ^
+  --windows-subsystem gui --windows-resource native\yaca.rc ^
+  --windows-version 5.0 --gc-sections --compression zlib ^
+  --link-library ws2_32 --link-library ole32 --link-library uuid ^
+  --link-library gdi32 --link-library comctl32 --link-library comdlg32 ^
+  --link-library z -o build\yaca.exe
 ----
 
 Call `require("yaca.native")` in Lua. For a single C source file, supply
