@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-06
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local host = require("luainstaller.windows_host")
@@ -219,7 +219,28 @@ end
 
 function M.removeFile(value)
     if not valid(value) then return nil, "file path is invalid" end
-    return operation("remove", value)
+    local ok, reason, code = host.call("remove", value)
+    if not ok then return nil, reason, tonumber(code) end
+    return true
+end
+
+-- Only completed ABI probes have this grace period. Output ownership, locks
+-- and publication do not retry here. Never delete a replacement after a wait.
+function M.removeProbeFile(value)
+    local removed, first, code = M.removeFile(value)
+    if removed or (code ~= 32 and code ~= 33) then return removed, first, code end
+    local inspected, id = host.call("file_identity", value)
+    if inspected then
+        for _, delay in ipairs({20, 40, 80, 160, 320}) do
+            if not host.call("sleep", tostring(delay)) then break end
+            local ok, current = host.call("file_identity", value)
+            if not ok or current ~= id then break end
+            local success, _, last = M.removeFile(value)
+            if success then return true end
+            if last ~= 32 and last ~= 33 then break end
+        end
+    end
+    return nil, first, code
 end
 
 function M.removeTree(root)

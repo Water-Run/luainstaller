@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local launcher = require("luainstaller.launcher")
@@ -2484,15 +2484,15 @@ local function bundleOnedir(opts, lifecycle)
             expected = lua_version.version,
         }))
     end
-    local removed_probe = removeFile(abi_probe_exe)
-    local removed_probe_source = removeFile(abi_probe_c)
-    local removed_probe_runtime = not abi_probe_runtime or removeFile(abi_probe_runtime)
-    if not removed_probe or not removed_probe_source or not removed_probe_runtime then
-        return abandon(makeError("FilesystemError", "Cannot remove the completed Lua ABI probe", {
-            executable = abi_probe_exe,
-            source = abi_probe_c,
-            runtime = abi_probe_runtime,
-        }))
+    for _, probe_path in ipairs({abi_probe_exe, abi_probe_c, abi_probe_runtime}) do
+        local remove = IS_WINDOWS and fs.removeProbeFile or removeFile
+        local removed, cause, code = remove(probe_path)
+        if not removed then
+            return abandon(makeError("FilesystemError", "Cannot remove the completed Lua ABI probe", {
+                executable = abi_probe_exe, source = abi_probe_c, runtime = abi_probe_runtime,
+                path = probe_path, cause = cause, windows_error = code,
+            }))
+        end
     end
 
     err = verifyManifestSources(manifest)

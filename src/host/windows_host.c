@@ -2,7 +2,7 @@
  * Author: WaterRun
  * File: windows_host.c
  * Date: 2026-10-06
- * Updated: 2026-12-12
+ * Updated: 2026-12-15
  * Keep src/windows_host_source.lua synchronized with this file.
  * Uses Windows XP APIs only; no Lua headers or import library are needed.
  */
@@ -1708,7 +1708,11 @@ static int dispatch(context *ctx)
             if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return fail(ctx, "removal target is a directory");
             return RemoveDirectoryW(path) ? 1 : win_fail(ctx, "remove directory link");
         }
-        return DeleteFileW(path) ? 1 : win_fail(ctx, "remove file");
+        if (DeleteFileW(path)) return 1;
+        value = GetLastError();
+        _snprintf(ctx->extra, sizeof(ctx->extra), "%lu", (unsigned long)value);
+        SetLastError(value);
+        return win_fail(ctx, "remove file");
     }
     return fail(ctx, "unknown native operation");
 }
