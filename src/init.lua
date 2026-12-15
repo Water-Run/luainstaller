@@ -45,7 +45,7 @@ local moon_contexts = setmetatable({}, {__mode="k"})
 
 --@description: Semantic version string of the package
 --@const: VERSION
-M.VERSION = "1.9.0"
+M.VERSION = "1.9.1"
 
 --@description: Package author name
 --@const: AUTHOR

@@ -444,7 +444,7 @@ function Run-Version([hashtable]$Spec, [hashtable]$Msvc, [string]$LuaRocks) {
             $env:INCLUDE, $env:LIB = $oldInclude, $oldLib
         }
     }
-    Invoke-Native $LuaRocks @('lint','luainstaller-1.9.0-1.rockspec')
+    Invoke-Native $LuaRocks @('lint','luainstaller-1.9.1-1.rockspec')
     "PASS host=$HostLabel lua=$version abi=Lua $abi"
 }
 
