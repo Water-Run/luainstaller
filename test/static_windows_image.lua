@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-13
 Updated:
-    2026-12-09
+    2026-12-15
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -105,6 +105,36 @@ local called, failure = pcall(function()
         contents = imported_image(is_64, "kernel32.dll", 2048)
         check_image(contents(), false, "the import descriptor budget was ignored")
     end
+    -- Require real PE32 version words and inspect function imports by RVA.
+    local pe, put = imported_image(false, "kernel32.dll")
+    local options = {windows_version="5.0", windows_subsystem="gui"}
+    put(69, little(332, 2))
+    put(157, little(2, 2))
+    put(513, little(4096 + 64, 4))
+    put(577, little(4096 + 80, 4))
+    put(595, "SetFilePointer\0")
+    assert(fs.writeFile(filename, pe()))
+    assert(not toolchain.verifyStaticWindowsImage(filename, options), "accepted incorrect version words")
+    put(129, little(5, 2))
+    put(137, little(5, 2))
+    assert(fs.writeFile(filename, pe()))
+    assert(toolchain.verifyStaticWindowsImage(filename, options))
+    for _, symbol in ipairs({"SetFilePointerEx", "CreateWellKnownSid", "ConvertSidToStringSidA",
+        "ConvertStringSecurityDescriptorToSecurityDescriptorA"}) do
+        put(595, symbol .. "\0")
+        assert(fs.writeFile(filename, pe()))
+        assert(not toolchain.verifyStaticWindowsImage(filename, options), "accepted " .. symbol)
+    end
+    put(595, "SetFilePointerEx\0")
+    assert(fs.writeFile(filename, pe()))
+    options.application_imports = {}
+    assert(toolchain.verifyStaticWindowsImage(filename, options))
+    assert(options.application_imports.SetFilePointerEx)
+    options.original_imports, options.application_imports = options.application_imports, nil
+    assert(toolchain.verifyStaticWindowsImage(filename, options))
+    put(577, little(0x70000000, 4))
+    assert(fs.writeFile(filename, pe()))
+    assert(not toolchain.verifyStaticWindowsImage(filename, options), "accepted invalid PE thunk")
     -- Ordinary GUI and network programs import more system DLLs.
     for _, dll in ipairs({"GDI32.dll", "comctl32.dll", "comdlg32.dll", "winspool.drv", "dwmapi.dll"}) do
         local contents = imported_image(false, dll)

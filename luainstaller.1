@@ -225,6 +225,12 @@ Link a system library. Repeated names retain their order.
 .BI \-\-windows\-subsystem " console|gui"
 Select the Windows subsystem. The default is console.
 .TP
+.BI \-\-windows\-version " 5.0"
+Set the x86 MinGW PE OS and subsystem versions to 5.0. Check the runtime and imports on your target.
+.TP
+.B \-\-gc\-sections
+Ask the linker to discard unused sections.
+.TP
 .BI \-\-windows\-resource " FILE.rc"
 Compile resources relative to the resource script directory.
 .TP

@@ -211,6 +211,12 @@ Console programs keep the system code page by default. Use
 `--windows-utf8-args` or `--no-windows-utf8-args` to override it.
 This setting doesn't change how Lua opens filenames.
 
+With 32-bit MinGW, `--windows-version 5.0` sets both the OS version and the
+subsystem version in the PE header. It leaves the Windows API macros at 0x0501.
+Test the resulting program with the intended runtime and system libraries.
+`--gc-sections` lets the linker discard unused sections. For best results
+compile your static archives with function and data sections enabled.
+
 [cols="2,3",options="header"]
 |===
 |Command option |Lua API example
@@ -218,6 +224,8 @@ This setting doesn't change how Lua opens filenames.
 |`--builtin NAME` |`builtins = {"host.ui"}`
 |`--link-library NAME` |`link_libraries = {"ws2_32","ole32","uuid"}` in link order
 |`--windows-subsystem MODE` |`windows_subsystem = "gui"` or `"console"`
+|`--windows-version 5.0` |`windows_version = "5.0"`
+|`--gc-sections` |`gc_sections = true`
 |`--windows-resource FILE` |`windows_resource = "native/yaca.rc"`
 |`--windows-utf8-args` |`windows_utf8_args = true`
 |===

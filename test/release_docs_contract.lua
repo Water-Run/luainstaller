@@ -9,7 +9,7 @@ File:
 Date:
     2026-08-22
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local function read_file(path)
@@ -175,7 +175,7 @@ for _, prefix in ipairs({"docs/", "docs/zh-CN/"}) do
     for _, artifact in ipairs({"posix-lua-<version>-evidence", "windows-lua-<version>-evidence"}) do
         expect_contains(prefix .. "TESTING.adoc", artifact)
     end
-    for _, needle in ipairs({"package.luai_resource_dir", "--windows-subsystem", "--static-module",
+    for _, needle in ipairs({"package.luai_resource_dir", "--windows-subsystem", "--windows-version", "--gc-sections", "--static-module",
         "--shared-library", "--add-data", "--module", "--max-input-entries"}) do
         expect_contains(prefix .. "USAGE.adoc", needle)
     end

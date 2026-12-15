@@ -195,6 +195,10 @@ GUI 程序的 `arg` 和 `...` 默认接收 UTF-8 参数。启动错误写入重�
 没有可写的错误流时会弹出对话框。控制台程序默认使用系统代码页。
 用 `--windows-utf8-args` 或 `--no-windows-utf8-args` 切换。这个选项不改变 Lua 打开文件名的方式。
 
+用 32 位 MinGW 构建时，`--windows-version 5.0` 将 PE 头的操作系统版本和子系统版本都设为 5.0。
+Windows API 宏仍为 0x0501。请在目标环境中验证运行库和系统依赖。
+`--gc-sections` 让链接器丢弃未使用的节。编译静态库时为函数和数据分别生成独立的节，效果更好。
+
 [cols="2,3",options="header"]
 |===
 |命令选项 |Lua API 示例
@@ -202,6 +206,8 @@ GUI 程序的 `arg` 和 `...` 默认接收 UTF-8 参数。启动错误写入重�
 |`--builtin NAME` |`builtins = {"host.ui"}`
 |`--link-library NAME` |`link_libraries = {"ws2_32","ole32","uuid"}`，按链接顺序填写
 |`--windows-subsystem MODE` |`windows_subsystem = "gui"` 或 `"console"`
+|`--windows-version 5.0` |`windows_version = "5.0"`
+|`--gc-sections` |`gc_sections = true`
 |`--windows-resource FILE` |`windows_resource = "native/yaca.rc"`
 |`--windows-utf8-args` |`windows_utf8_args = true`
 |===

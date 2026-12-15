@@ -10,7 +10,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local function localFileExists(path)
@@ -193,6 +193,8 @@ local application_options = {
     {"--builtin", "builtins", "list", "NAME", "Declare a module supplied by the runtime."},
     {"--link-library", "link_libraries", "list", "NAME", "Link a library in the given order."},
     {"--windows-subsystem", "windows_subsystem", "string", "MODE", "Select console or gui."},
+    {"--windows-version", "windows_version", "string", "5.0", "Set PE OS and subsystem versions (x86 MinGW)."},
+    {"--gc-sections", "gc_sections", true, "", "Discard unused sections during linking."},
     {"--windows-resource", "windows_resource", "string", "FILE.rc", "Compile Windows application resources."},
     {"--windows-utf8-args", "windows_utf8_args", true, "", "Read Windows arguments as UTF-8."},
     {"--no-windows-utf8-args", "windows_utf8_args", false, "", "Use the Windows code page."},

@@ -10,7 +10,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 
@@ -266,6 +266,8 @@ local ALLOWED_OPTIONS = {
     static_modules = true,
     link_libraries = true,
     windows_subsystem = true,
+    windows_version = true,
+    gc_sections = true,
     windows_resource = true,
     windows_utf8_args = true,
     shared_libraries = true,

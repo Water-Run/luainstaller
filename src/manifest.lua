@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-16
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local fs = require("luainstaller.fs")
@@ -256,6 +256,9 @@ function M.distribution(manifest)
         windows_resource = manifest.windows_resource and distributionFileEntry(manifest.windows_resource),
         link_libraries = copyValue(manifest.link_libraries),
         builtins = copyValue(manifest.builtins),
+        windows_version = manifest.windows_version,
+        windows_application_imports = copyValue(manifest.windows_application_imports),
+        gc_sections = manifest.gc_sections,
         windows_subsystem = manifest.windows_subsystem,
         windows_utf8_args = manifest.windows_utf8_args,
         hash_algorithm = manifest.hash_algorithm,
@@ -442,6 +445,8 @@ function M.build(opts)
         windows_resource = dependencies.windows_resource,
         link_libraries = opts.application and opts.application.link_libraries or {},
         builtins = opts.application and opts.application.builtins or {},
+        windows_version = opts.application and opts.application.windows_version,
+        gc_sections = opts.application and opts.application.gc_sections,
         windows_subsystem = opts.application and opts.application.windows_subsystem,
         windows_utf8_args = opts.application and opts.application.windows_utf8_args,
         hash_algorithm = HASH_ALGORITHM,

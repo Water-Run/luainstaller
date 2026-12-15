@@ -7,7 +7,7 @@ File:
     toolchain.lua
 Date:
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local compat = require("luainstaller.compat")
@@ -273,7 +273,11 @@ local WINDOWS_SUBSYSTEM_VERSIONS = {
     arm64 = { major = "6", minor = "2", msvc = "6.02" },
 }
 
-local function windowsSubsystemFlags(arch, family)
+local function windowsSubsystemFlags(arch, family, requested)
+    if requested then
+        if requested ~= "5.0" or platform.normalizeArch(arch) ~= "x86" or family == "msvc" then return nil end
+        return {"-Wl,--major-os-version,5,--minor-os-version,0,--major-subsystem-version,5,--minor-subsystem-version,0"}
+    end
     local version = WINDOWS_SUBSYSTEM_VERSIONS[platform.normalizeArch(arch)]
     if not version then return nil end
     if family == "msvc" then
@@ -1057,11 +1061,20 @@ local function appendWindowsCompatibilityDefines(arguments, config)
     end
 end
 
-local function appendWindowsSubsystem(arguments, config, app)
+local function appendLinkOptions(arguments, config, app)
+    if app and app.gc_sections then
+        if config.compiler_family == "msvc" then
+            arguments[#arguments + 1] = "/OPT:REF"
+        elseif config.host.os == "macos" then
+            arguments[#arguments + 1] = "-Wl,-dead_strip"
+        else
+            arguments[#arguments + 1] = "-Wl,--gc-sections"
+        end
+    end
     if not config.host or config.host.os ~= "windows" then return true end
     local flags = windowsSubsystemFlags(
         config.profile and config.profile.target_arch or config.host.arch,
-        config.compiler_family
+        config.compiler_family, app and app.windows_version
     )
     if not flags then return false end
     if app and app.windows_subsystem == "gui" then
@@ -1190,6 +1203,19 @@ local function verifyMacosSharedRuntime(config, output_path)
     return false, "the linked shared Lua dylib is not relocatable as " .. expected
 end
 
+local function checkApplicationImage(ok, output, command, file, opts)
+    local app = opts.application
+    if ok and app and app.windows_version then
+        local verified, reason = M.verifyStaticWindowsImage(file, {
+            imports={}, windows_version=app.windows_version, windows_subsystem=app.windows_subsystem,
+            max_bytes=1073741824, application_imports=opts.application_imports,
+            original_imports=app.windows_application_imports,
+        })
+        if not verified then return false, reason, command end
+    end
+    return ok, output, command
+end
+
 function M.compile(config, source_path, output_path, opts)
     opts = opts or {}
     local header_dir, header_err = compileHeaderDirectory(config, output_path, opts)
@@ -1241,7 +1267,7 @@ function M.compile(config, source_path, output_path, opts)
         local machine = windowsMachine(config.profile.target_arch)
         if not machine then return false, "unsupported Windows linker architecture" end
         arguments[#arguments + 1] = "/MACHINE:" .. machine
-        if not appendWindowsSubsystem(arguments, config, opts.application) then
+        if not appendLinkOptions(arguments, config, opts.application) then
             return false, "unsupported Windows subsystem architecture"
         end
     else
@@ -1268,7 +1294,7 @@ function M.compile(config, source_path, output_path, opts)
         if config.host and config.host.os == "windows" then
             arguments[#arguments + 1] = "-Wl,--no-insert-timestamp"
         end
-        if not appendWindowsSubsystem(arguments, config, opts.application) then
+        if not appendLinkOptions(arguments, config, opts.application) then
             return false, "unsupported Windows subsystem architecture"
         end
     end
@@ -1280,7 +1306,7 @@ function M.compile(config, source_path, output_path, opts)
         local runtime_ok, runtime_output = verifyMacosSharedRuntime(config, output_path)
         if not runtime_ok then return false, runtime_output, descriptor end
     end
-    return ok, output, descriptor
+    return checkApplicationImage(ok, output, descriptor, output_path, opts)
 end
 
 function M.nativeModuleExtension(config)
@@ -1406,7 +1432,7 @@ function M.compileStandalone(config, source_path, output_path, opts)
         local machine = windowsMachine(config.profile.target_arch)
         if not machine then return false, "unsupported Windows linker architecture" end
         arguments[#arguments + 1] = "/MACHINE:" .. machine
-        if not appendWindowsSubsystem(arguments, config, opts.application) then
+        if not appendLinkOptions(arguments, config, opts.application) then
             return false, "unsupported Windows subsystem architecture"
         end
         if config.host and config.host.os == "windows" then
@@ -1424,14 +1450,14 @@ function M.compileStandalone(config, source_path, output_path, opts)
             arguments[#arguments + 1] = "-Wl,--no-insert-timestamp"
             arguments[#arguments + 1] = "-ladvapi32"
         end
-        if not appendWindowsSubsystem(arguments, config, opts.application) then
+        if not appendLinkOptions(arguments, config, opts.application) then
             return false, "unsupported Windows subsystem architecture"
         end
     end
     local ok, output = process.outputCommand(config.cc, arguments, config.environment, {
         timeout_seconds = compileTimeout(),
     })
-    return ok, output, process.command(config.cc, arguments)
+    return checkApplicationImage(ok, output, process.command(config.cc, arguments), output_path, opts)
 end
 
 local function findLinkedRuntime(config, executable, environment)
@@ -1514,6 +1540,14 @@ local function verifyStaticWindowsImage(executable, opts)
     local directories = magic == 267 and optional + 96 or magic == 523 and optional + 112
     if not directories or not count or count > 96 or not optional_size
         or optional + optional_size - 1 > #data then return nil, "invalid PE headers" end
+    if opts.windows_version then
+        if opts.windows_version ~= "5.0" or magic ~= 267 or u16(pe + 5) ~= 332
+            or optional_size < 96 or u16(optional + 40) ~= 5 or u16(optional + 42) ~= 0
+            or u16(optional + 48) ~= 5 or u16(optional + 50) ~= 0
+            or u16(optional + 68) ~= (opts.windows_subsystem == "gui" and 2 or 3) then
+            return nil, "Expected x86 PE32 with OS and subsystem versions 5.0"
+        end
+    end
     local directory_count = u32(directories - 4)
     local directory_offset = directories - optional
     if optional_size < directory_offset or not directory_count or directory_count > 16
@@ -1543,6 +1577,35 @@ local function verifyStaticWindowsImage(executable, opts)
             end
         end
     end
+    -- Inspect the PE32 name table, not the strings used by GetProcAddress.
+    local function checkLegacyImports(descriptor)
+        local table_rva = u32(descriptor)
+        if table_rva == 0 then table_rva = u32(descriptor + 16) end
+        local thunk, remaining = offset(table_rva)
+        if not thunk or table_rva == 0 then return nil, "invalid PE32 import lookup table" end
+        for _ = 1, math.min(65536, math.floor(remaining / 4)) do
+            local value = u32(thunk)
+            if value == 0 then return true end
+            if value < 2147483648 then
+                local start, bytes = offset(value)
+                if not start or bytes <= 2 then return nil, "invalid PE32 import name RVA" end
+                local name = data:sub(start + 2, start + math.min(bytes, 4096) - 1):match("^([^%z]+)%z")
+                if not name then return nil, "invalid PE32 import name" end
+                if name == "SetFilePointerEx" or name == "CreateWellKnownSid"
+                    or name == "ConvertSidToStringSidA" or name == "ConvertStringSecurityDescriptorToSecurityDescriptorA" then
+                    -- A third-party object may already use SetFilePointerEx. The
+                    -- material exporter must not introduce it into a clean image.
+                    if name == "SetFilePointerEx" and opts.application_imports then
+                        opts.application_imports[name] = true
+                    elseif name ~= "SetFilePointerEx" or not (opts.original_imports or {})[name] then
+                        return nil, "PE 5.0 target imports " .. name
+                    end
+                end
+            end
+            thunk = thunk + 4
+        end
+        return nil, "unterminated PE32 import lookup table"
+    end
     local delayed = directory_count > 13 and u32(directories + 13 * 8) or 0
     if delayed and delayed ~= 0 then
         if not opts.imports then return nil, "delayed DLL imports cannot verify static Lua" end
@@ -1565,6 +1628,10 @@ local function verifyStaticWindowsImage(executable, opts)
         local descriptor = data:sub(position, position + 19)
         if #descriptor ~= 20 then return nil, "truncated PE import descriptor" end
         if descriptor == string.rep("\0", 20) then return true end
+        if opts.windows_version then
+            local valid, error_message = checkLegacyImports(position)
+            if not valid then return nil, error_message end
+        end
         local name_offset, name_size = offset(u32(position + 12))
         local maximum = name_offset and name_offset + math.min(name_size, 257) - 1
         local finish = maximum and data:sub(name_offset, maximum):find("\0", 1, true)

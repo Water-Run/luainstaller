@@ -13,7 +13,7 @@ File:
 Date:
     2026-06-27
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 dofile("test/release_docs_contract.lua")
@@ -60,7 +60,7 @@ local function check_cli_surfaces_contract()
         end
         assert_contains((read_file("luainstaller.1"):gsub("\\%-", "-")), flag)
     end
-    assert(seen == 12)
+    assert(seen == 14)
     for _, option in ipairs({"--runtime-timeout", "--max-source-bytes",
         "--max-bundle-bytes", "--max-trace-bytes"}) do
         assert_contains(out, option)

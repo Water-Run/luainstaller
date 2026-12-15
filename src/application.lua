@@ -8,7 +8,7 @@ File:
 Date:
     2026-12-12
 Updated:
-    2026-12-12
+    2026-12-15
 ]]
 
 local fs = require("luainstaller.fs")
@@ -34,8 +34,18 @@ end
 
 function M.normalize(opts, target)
     local windows = (target or (package.config:sub(1, 1) == "\\" and "windows" or "posix")) == "windows"
-    for _, key in ipairs({"windows_subsystem", "windows_resource", "windows_utf8_args"}) do
+    for _, key in ipairs({"windows_subsystem", "windows_resource", "windows_utf8_args", "windows_version"}) do
         if opts[key] ~= nil and not windows then return invalid(key, "applies to Windows targets only") end
+    end
+    if opts.windows_version ~= nil then
+        local platform = require("luainstaller.platform")
+        local arch = platform.normalizeArch(opts.target_arch or platform.detectHost().arch)
+        if opts.windows_version ~= "5.0" or arch ~= "x86" or opts.cc_family == "msvc" then
+            return invalid("windows_version", "requires 5.0 and a native x86 MinGW toolchain")
+        end
+    end
+    if opts.gc_sections ~= nil and type(opts.gc_sections) ~= "boolean" then
+        return invalid("gc_sections", "must be a boolean")
     end
     if opts.windows_subsystem ~= nil and opts.windows_subsystem ~= "console" and opts.windows_subsystem ~= "gui" then
         return invalid("windows_subsystem", "must be console or gui")
@@ -182,6 +192,7 @@ end
 local function collect(opts, resolver)
     local state = {opts=opts, count=0, limit=opts.max_input_entries or 4096}
     local plan = {roots={}, data={}, shared_libraries={}, static_modules={}, bytes=0,
+        windows_version=opts.windows_version, gc_sections=opts.gc_sections,
         windows_subsystem=opts.windows_subsystem, windows_utf8_args=opts.windows_utf8_args,
         link_libraries=opts.link_libraries, builtins=opts.builtins}
     local target = opts.target_os or require("luainstaller.platform").detectHost().os

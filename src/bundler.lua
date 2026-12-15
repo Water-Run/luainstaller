@@ -2131,6 +2131,10 @@ local function bundleOnedir(opts, lifecycle)
         end
     end
     if not native_toolchain then return toolchain_err end
+    if manifest.windows_version and native_toolchain.compiler_family == "msvc" then
+        return makeError("InvalidOptionsError", "windows_version requires native x86 MinGW",
+            {option="windows_version"})
+    end
 
     local exe_name = executableName(final_out_dir, entry, profile)
     local exe_valid, exe_reason = validateTargetRelative(exe_name, profile.target_os)
@@ -2356,13 +2360,14 @@ local function bundleOnedir(opts, lifecycle)
         end
     end
 
+    local application_imports = manifest.windows_version and {}
     local compile_ok, compile_output, compile_cmd = toolchain.compile(
         native_toolchain,
         c_path,
         exe_path,
         { work_dir = compiler_work_dir, lua_header_dir = build_dir, rpath = profile.loader_rpath,
           objects = native_build.objects(manifest, out_dir), libraries = manifest.link_libraries,
-          application = manifest,
+          application = manifest, application_imports = application_imports,
           runtime_dependency = profile.target_os == "freebsd" and native_toolchain.link_mode == "shared"
             and "$ORIGIN/.luai/native/" .. runtime_name or nil }
     )
@@ -2371,6 +2376,14 @@ local function bundleOnedir(opts, lifecycle)
             command = compile_cmd,
             output = compile_output,
         }))
+    end
+
+    if application_imports and next(application_imports) then
+        manifest.windows_application_imports = application_imports
+        bundle_warnings[#bundle_warnings + 1] = {
+            type="NativeDependencyWarning",
+            message="The application already imports SetFilePointerEx before the exporter is linked",
+        }
     end
 
     if profile.target_os ~= "windows" then
