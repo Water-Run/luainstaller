@@ -1,0 +1,99 @@
+= luainstaller 1.9.1 打包缺口验收
+:sectanchors:
+
+2026-12-15。1.9.x 系列用于补齐应用打包缺口。本次记录对应 `3fc986e` 的开发快照。
+已发布的 `v1.9.0` 仍指向 `e30b1a0`。本轮没有发布、推送或更改 yaca 检出。
+
+== 固定输入与公开接口
+
+从 yaca `609cd42` 的构建目录复制暂存源码、资源、头文件和已编译的静态库，
+固定入口中的 `native.packed_at = 1797240879`。在 Windows 10 19045 隔离目录中使用
+i686 MinGW GCC 16.2.0、Lua 5.5.1 和 zlib 1.4。没有运行 yaca 的 `legacy_target()`。
+三组均保留 `WINVER=0x0501` 和 `_WIN32_WINNT=0x0501`。
+
+[cols="1,4",options="header"]
+|===
+|输入 |SHA-256
+|`liblua.a` |`16985d648588268efad39959acddc27570aa922b3bd9c05ad169cbeb8b703151`
+|`libyaca.a` |`da8981b95a6414330e748946bb5b445ed257877d2511ba96dcab1214db138f57`
+|===
+
+从暂存项目根目录运行。`LUAI_ROOT` 指向候选源码树，`LUAI_CC` 指向
+i686 gcc，`PATH` 以该工具链目录开头。每次构建选择新的输出名。
+
+[source,bat]
+----
+host\lua.exe "%LUAI_ROOT%\bin\luai.lua" -b src\main.lua --verbose ^
+  --file-mode no-extract --lua-prefix prefix --max-deps 200 ^
+  --static-module yaca.native=prefix\lib\libyaca.a ^
+  --windows-subsystem gui --windows-utf8-args --windows-resource native\yaca.rc ^
+  --windows-version 5.0 --gc-sections --compression zlib ^
+  --link-library ws2_32 --link-library ole32 --link-library uuid ^
+  --link-library gdi32 --link-library comctl32 --link-library comdlg32 ^
+  --link-library z -o yaca.exe
+----
+
+== 体积和身份
+
+[cols="2,>1,>1,>1,>1",options="header"]
+|===
+|选项 |链接后字节 |strip 后字节 |导出原件字节 |存储字节
+|不压缩 |27,084,098 |26,070,016 |19,127,978 |19,127,978
+|`--compression zlib --no-deduplicate` |10,520,744 |9,506,304 |10,610,393 |3,906,244
+|`--compression zlib` |8,466,600 |7,452,160 |10,610,393 |1,852,111
+|===
+
+两种压缩模式的原件文件集、逐文件摘要和载荷标识一致。复用引导数组及资源节后，未剥离的 exe 再减少
+2,054,144 字节，已经低于 yaca 的 10,000,000 字节硬上限。引导脚本从 1,830,514 字节压缩到 484,725 字节。
+`launcher.c` 的存储量从 758,747 字节降为 3,802 字节，`application.o` 从 1,299,462 字节降为 274 字节。
+
+* 两套 CLI 和 Lua API 独立构建的未剥离程序 SHA-256 均为
+  `b893655e35293698bed5cc6cda79ba8b3921a1688210fdaa1deb6d7cc330adec`。
+* PE32 i386、GUI 子系统 2，OS 与子系统版本均为 5.0。
+  图标、图标组、RCDATA、版本、manifest 均在最终映像中。
+  实际导入为 `advapi32`、`comctl32`、`comdlg32`、`gdi32`、`kernel32`、`msvcrt`、`ole32`、`shell32`、`user32` 和 `ws2_32`。
+* 导出器没有静态引入 `CreateWellKnownSid`、两项 SDDL 转换函数或 `SetFilePointerEx`。
+  应用本身的 `native/fs.c` 及 `libyaca.a` 中的 `fs.o` 引用 `SetFilePointerEx`，初次链接已能观察到，
+  最终程序仍含此导入并产生提示。没有该输入的 i686 夹具通过四项导入排除检查。
+  PE 版本字段不能证明 Windows 2000、XP SP3 或 Windows 7 SP1 能运行。
+
+== 实机与重链接
+
+Windows Server 2008 SP2 x64（6.0.6003），仅复制候选 exe 并核对摘要。`TEMP`、`TMP` 均无效，
+`PATH` 仅含系统目录。核心自检通过，另在含空格、中文和非 BMP 字符的程序目录运行，
+工作目录和报告名也使用了这些字符。在交互桌面运行界面自检，96 DPI、导引章节 12 + 20、
+布局问题 0，32 份 BMP 逐张抽样均有可见内容。临时交互任务已删除。
+
+. 在实机执行 `--luainstaller-extract`。把 16 个原件与同次构建的 `materials.files` 比对，文件数与摘要完全匹配。
+. 从实机带回这些原件，在 Win10 上复核所有摘要和静态 Lua 库身份，
+  运行导出的 `generate-onefile-payload.lua` 再生 `payload.inc`，得到原载荷标识
+  `209ea3b8746727f32a7ffe94aeb1c01481c703a065b0885fec7ce578e59544a6`。
+. 使用记录的 `relink.arguments` 离线链接，生成 17,220,930 字节的验证件。
+  独立生成器使用完整数组。验证件 SHA-256 为
+  `b94b9bd0b3e265fdbe3d3c794037e603ca320ddd62fcddbfde05242da53a725a`。
+. 在 Win2008 上重新核对验证件的摘要，核心自检通过，二次导出标识、文件数及全部 SHA-256 一致。
+
+== 下游切换
+
+yaca 可以保留静态库、资源、入口时间戳、最终 PE 和体积检查，移除为修改打包器而执行的
+`git archive`、`legacy_target()` 中的源码替换、`tools/relink.lua` 和 `tools/relink.c` 注入。
+打包过程无需 `yaca.test` 的压缩函数。保留 zlib、原生库编译和其他宿主测试需要的模块。
+先使用候选源码路径联调，正式发布后再更新锁定的标签和提交。
+
+== 回归与限制
+
+在同一功能源码上，Win10 的 27 个不同套件最终通过。改为 1.9.1 版本号后，
+再次验证版本、双语发布文档、两种 CLI、静态 PE、压缩导出、探针清理和原生解包器共 8 个套件。
+1.9.1 的两种 CLI 和 Lua API 均重建出与实机测试完全相同的 exe。
+
+* NTFS 测试限制测试进程的接管所有权和备份还原特权。验证已有用户所有者无 `WRITE_OWNER` 时仍可导出，
+  用户与 SYSTEM 的受保护 DACL、拒绝写权限不足和所有者不匹配、句柄固定和联接点拒绝。
+  所有者不匹配使用替换预期 SID 的夹具。ABI 探针测试覆盖短暂和持续共享冲突，以及拒绝访问不重试。
+* 真实二进制中分别损坏引导流和材料流。前者启动失败，后者允许正常启动但拒绝导出。
+  另验证无效资源对象、模拟最终资源布局变化的回退、安全转换接口不可用时的导出错误。
+* Win10 全套对照前的 MSVC x64 检查覆盖导出权限、ABI 探针清理、原有单文件模式和生命周期。
+  额外压缩链路在 i686 MinGW 上验证。Win10 上 `native_onefile` 首轮清理测试程序遇到错误 5，未改动代码，重复运行通过。
+  `distribution_licenses` 用 Git 中的 LF 版 `LICENSE` 取代本机 CRLF 副本后通过。
+* 本地 rockspec lint、独立安装、安装后的压缩程序、Lua 语法、Shell 语法和双语发布文档契约通过。
+  当前 Win10 环境无 POSIX 工具链，`contract_docs.lua` 被 `mkdir -p` 阻塞，`smoke_all.lua` 被 `find` 和 `xargs` 阻塞。
+  尚未对本提交运行 GitHub Actions 正式矩阵，未验证 Linux、其他 Lua ABI 或 LuaJIT 下的新增压缩路径。
