@@ -7,6 +7,10 @@ truth for the exact contents of a published version.
 
 == Unreleased
 
+== 1.9.2 - 2026-12-26
+
+=== Changes
+
 * `--module` declarations also cover optional plugins loaded with
   `pcall(require, "drivers." .. name)`.
 * Excluded dependencies no longer consume `--max-deps` or conflict with

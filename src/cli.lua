@@ -10,7 +10,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-12-15
+    2026-12-26
 ]]
 
 local function localFileExists(path)
@@ -183,7 +183,7 @@ local luainstaller = require("luainstaller")
 local logger = require("luainstaller.logger")
 local present = require("luainstaller.cli_present")
 
-local VERSION = "1.9.1"
+local VERSION = "1.9.2"
 local PROJECT_URL = "https://github.com/Water-Run/luainstaller"
 local DEFAULT_MAX_DEPS = 36
 

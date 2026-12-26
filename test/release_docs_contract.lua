@@ -48,7 +48,7 @@ local function expect_not_contains(path, needle)
 end
 
 expect_contains(
-    "luainstaller-1.9.1-1.rockspec",
+    "luainstaller-1.9.2-1.rockspec",
     'issues_url = "https://github.com/Water-Run/luainstaller/issues",'
 )
 expect_not_contains(
@@ -62,6 +62,8 @@ end
 expect_contains("docs/RELINKING.adoc", "`lua_min.h`")
 expect_not_contains("docs/RELINKING.adoc", "interpreter, headers, and library")
 expect_contains("luainstaller.1", "Lua headers are not required")
+expect_contains("luainstaller.1", 'pcall(require, "drivers." .. name)')
+expect_contains("luainstaller.1", "Limit the combined Lua and native dependency files")
 expect_contains("docs/PLATFORMS-NATIVE-LIMITS.adoc", "These warnings don't stop the build")
 expect_contains("docs/PLATFORMS-NATIVE-LIMITS.adoc", "weren't checked")
 expect_contains("docs/USAGE.adoc", "Build results include a `warnings` list")
@@ -119,11 +121,11 @@ expect_contains("docs/zh-CN/PLATFORMS-NATIVE-LIMITS.adoc", "DLL 依赖未检查"
 expect_contains("docs/zh-CN/PLATFORMS-NATIVE-LIMITS.adoc", "这些告警不会阻止构建")
 expect_contains("docs/zh-CN/RELINKING.adoc", "`lua_min.h`")
 expect_contains("docs/zh-CN/TROUBLESHOOTING.adoc", "troubleshooting-native-dependencies")
-expect_contains("docs/zh-CN/TESTING.adoc", "luainstaller-1.9.1-1.rockspec")
+expect_contains("docs/zh-CN/TESTING.adoc", "luainstaller-1.9.2-1.rockspec")
 expect_contains("docs/TESTING.adoc",
-    "luarocks upload luainstaller-1.9.1-1.rockspec luainstaller-1.9.1-1.src.rock")
+    "luarocks upload luainstaller-1.9.2-1.rockspec luainstaller-1.9.2-1.src.rock")
 expect_contains("docs/zh-CN/TESTING.adoc",
-    "luarocks upload luainstaller-1.9.1-1.rockspec luainstaller-1.9.1-1.src.rock")
+    "luarocks upload luainstaller-1.9.2-1.rockspec luainstaller-1.9.2-1.src.rock")
 expect_contains("docs/TESTING.adoc", "[#testing-luarocks]")
 expect_contains("docs/zh-CN/TESTING.adoc", "[#testing-luarocks]")
 expect_contains("AGENTS.md", "luarocks upload ROCKSPEC SRC.ROCK")

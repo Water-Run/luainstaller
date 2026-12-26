@@ -1,4 +1,4 @@
-.TH LUAINSTALLER 1 "December 2026" "luainstaller 1.9.1" "User Commands"
+.TH LUAINSTALLER 1 "December 2026" "luainstaller 1.9.2" "User Commands"
 .SH NAME
 luai, luainstaller \- package Lua applications for a matching runtime environment
 .SH SYNOPSIS
@@ -144,7 +144,8 @@ source paths. Use static mode for literal native dependencies and other loaders.
 Disable automatic discovery; equivalent to manual mode.
 .TP
 .BI \-\-max-deps " number"
-Set the maximum discovered Lua source dependency count. Default: 36.
+Limit the combined Lua and native dependency files, including explicit
+inputs and FFI libraries. Excluded files don't count. The default is 36.
 .TP
 .BI \-\-runtime-timeout " seconds"
 Bound runtime discovery. Default: 30 seconds.
@@ -262,8 +263,10 @@ Print oldest records first. The default is newest first.
 .SH DISCOVERY MODES
 .TP
 .B static
-Parse literal require calls without running the application. Literal Lua string
-escapes are decoded. Computed names return
+Parse literal require calls without running the application. For
+require("drivers." .. name) and pcall(require, "drivers." .. name), use
+.B \-\-module
+to declare the drivers. Unresolved computed names return
 .BR DynamicRequireError .
 Resolution is entry-rooted: entry-directory templates precede the active
 .B package.path
@@ -276,9 +279,9 @@ Execute the entry under a temporary require tracer. Only executed branches are
 observed. Successfully loaded modules are retained; missing modules caught by
 the application with
 .B pcall
-remain optional. Loader data, when available, records the path actually selected by
-.BR require ;
-incomplete or duplicate completion output is rejected.
+remain optional. A failed loader check or a resource limit still stops discovery.
+The tracer records the source path selected by
+.BR require .
 .TP
 .B manual
 Start with no automatic dependencies and use repeated
