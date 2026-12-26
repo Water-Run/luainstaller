@@ -1,0 +1,101 @@
+= luainstaller 1.9.2 发布验收
+:sectanchors:
+:sectlinks:
+
+2026-12-26。https://github.com/Water-Run/luainstaller/releases/tag/v1.9.2[v1.9.2]
+指向 `8f4ab1d9e932721bc32aedf2c371642e9a31e4df`。发布时该提交是 `main` 的顶端。
+本记录在发布后写入，标签保持不变。
+
+== 回归检查
+
+* 静态扫描识别通过 `pcall(require, "drivers." .. name)` 加载的已声明插件。
+  排除的文件不占用 `--max-deps`，保留其传递依赖，显式包含的同名替代模块能在删除源码后运行。
+* 运行时发现使用已验证的入口内容。覆盖单独回车、混合换行、入口短暂替换、
+  可选模块缺失、受保护调用中的限额错误和无法核对来源的加载器。
+* 目录和单文件构建在发布前重新检查输入。内层暂存完成后修改依赖，外层构建返回
+  `SourceChangedError`，目标文件不存在。发布后清理失败的对照组保留了可运行程序和 `committed` 状态。
+* Windows 子进程在含空格和 `&` 的临时目录编译并加载辅助模块。
+  Linux 对含方括号的目录、带引号和换行的文件名及软链接完成清单核对。
+
+== 发布提交的验证
+
+https://github.com/Water-Run/luainstaller/actions/runs/51907548944[主 CI] 13 项和
+https://github.com/Water-Run/luainstaller/actions/runs/51907548857[独立 LuaJIT 工作流] 5 项均在第一次运行通过。
+逐项核对 18 个作业的提交、结论和 15 个证据归档的 SHA-256，解压核对每份日志。
+
+[cols="2,3,3",options="header"]
+|===
+|作业 |覆盖 |结果
+
+|官方 Lua
+|Linux x86_64、Windows x86_64/MSVC 各跑 5.1.5、5.2.4、5.3.6、5.4.9、5.5.1
+|10 份日志都有 ABI、版本和最终 `PASS`。Linux 全部启用严格检查。
+5.1 不支持 goto 标签，执行 132 个边界用例，其他版本各 133 个。
+
+|主 CI 其他作业
+|原生 Linux x86、Fedora 44 仅运行库环境、固定共享 Lua 5.4.9 的本地套件
+|3 项通过
+
+|LuaJIT 2.1.1791988261
+|Linux 和 Windows/MSVC 各跑 default、lua52compat，Linux 另跑 nogc64
+|核对固定提交、源码摘要、配置、33 个共用套件、平台附加用例和最终 `PASS`。
+|===
+
+发布提交的干净副本通过 rockspec lint，163 个 Lua 文件能在全部五个版本上分别解析。
+Windows 11 x64 使用 MSVC 19.51 和静态 zlib 1.2.13 复验 Lua 5.5.1。
+系统临时目录下两次输出事务测试分别遇到目录共享冲突和 ABI 探针清理失败。
+改用独立临时目录重新构建 Lua 后，原套件全部通过，包含压缩、损坏检测、导出后移动目录及离线重链接。
+在 Debian 12 x86_64 虚拟机上复跑 5.4.9 完整脚本，另以非特权账户跑了严格边界检查。
+交叉编译结果只用于检查生成代码和 PE 文件。
+
+== GitHub 附件
+
+按照前一版的归档方式重建 1.9.1，五份文件与其公开附件一致。
+从 `v1.9.2` 重建的附件和候选提交预检包也逐字节一致。
+发布后在空目录重新下载，执行 `sha256sum -c SHA256SUMS`，四项均为 `OK`。
+另用匿名下载复核全部五份文件，与 GitHub 记录的摘要相符。
+
+[cols="3,5",options="header"]
+|===
+|附件 |SHA-256
+|`luainstaller-1.9.2-1.rockspec` |`83ed987404d5ae79c3ff5e19734513f4bffc68d09fa02e62b33edb43d4b1d317`
+|`luainstaller-1.9.2-1.src.rock` |`ddd916a77feb09cf26f3d5a458af3272e0318684b8c54b993984f9779f0e0612`
+|`luainstaller-1.9.2.tar.gz` |`100e5e27d3f9a8afab79c9948db0a70408fea4f4385b1da54827b6a8bb1fcb3e`
+|`luainstaller-1.9.2.zip` |`1fd247afeec83cceecfc9edbe880e507edd1281c9ce5b9d5c3b1269dfe2ee99c`
+|`SHA256SUMS` |`c4327ce717d3e8c6d34b4c71ed52ea62388c9249f32e06ab9dcea17341e3ca3b`
+|===
+
+== LuaRocks
+
+上传输入是从 GitHub 下载并核验的两个文件。LuaRocks 3.13.0 返回退出码 0。
+
+[source,console]
+----
+$ luarocks upload luainstaller-1.9.2-1.rockspec luainstaller-1.9.2-1.src.rock
+Sending luainstaller-1.9.2-1.rockspec ...
+Sending luainstaller-1.9.2-1.src.rock ...
+Done: https://luarocks.org/modules/waterrun/luainstaller
+----
+
+https://luarocks.org/luainstaller-1.9.2-1.rockspec[公开 rockspec] 和
+https://luarocks.org/luainstaller-1.9.2-1.src.rock[公开源码 rock] 的字节均与 GitHub 附件相同。
+Lua 5.1 至 5.5 五份索引都将 `1.9.2-1` 列为最新，均同时提供 rockspec 和源码 rock。
+历史 18 个带源码 rock 的 GitHub 版本也全部收录，36 份文件的摘要均匹配，无需补传。
+
+=== 无版本号安装
+
+在 Windows x64、Lua 5.5.1 和 LuaRocks 3.13.0 下使用两个独立的安装目录与缓存，
+在源码树之外执行 `luarocks install --only-server=https://luarocks.org --tree TREE luainstaller`。
+两次都从 `https://luarocks.org/luainstaller-1.9.2-1.src.rock` 下载。
+
+[cols="2,2,2,4",options="header"]
+|===
+|安装前 |安装后 |luai -v |luainstaller version 首行
+|空树 |仅 1.9.2-1 |`luai 1.9.2` |`luainstaller 1.9.2  LGPL 3.0 by WaterRun`
+|1.9.1-1 |仅 1.9.2-1，旧版已移除 |`luai 1.9.2` |`luainstaller 1.9.2  LGPL 3.0 by WaterRun`
+|===
+
+两棵树的 Lua API 版本均为 `1.9.2`。逐字节核对下载缓存、34 个 Lua 模块、
+两份命令脚本、rockspec 和 27 个文档与许可文件。另从公开升级后的安装树用两套 CLI
+分别构建直接启动与解包启动程序。删除入口和插件源码、清空运行时搜索路径后，
+两份程序都能加载 CSV 插件，未安装可选插件时均进入回退分支。核验后已清理两棵临时安装树。
