@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-06
 Updated:
-    2026-12-09
+    2026-12-26
 ]]
 
 local M = {}
@@ -288,7 +288,9 @@ local function bootstrap()
     lines[#lines + 1] = "exit /b 1"
     wrote, err = write_file(root .. "\\build.cmd", table.concat(lines, "\r\n") .. "\r\n")
     if not wrote then return nil, tostring(err) end
-    local command = '"' .. reference .. '\\build.cmd"'
+    -- os.execute passes this through cmd /c, which removes the outer pair.
+    -- Keep the expanded TEMP path quoted without a second expansion by CALL.
+    local command = '""' .. reference .. '\\build.cmd""'
     local compiler_label = cc and (cc .. " (" .. cc_source .. ")") or "cl.exe, gcc.exe, clang.exe or Visual Studio"
     if not succeeded(os.execute(command)) then
         local log = tostring(read_file(root .. "\\build.log") or "compiler did not produce a log")

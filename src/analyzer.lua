@@ -13,7 +13,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-12-12
+    2026-12-26
 ]]
 
 local fs = require("luainstaller.fs")
@@ -995,6 +995,22 @@ function LuaLexer:onRequireToken()
     end
 end
 
+local function declaredRequire(lexer, prefix, line, optional)
+    if not prefix:match("^[%w_][%w_.%-]*%.$") then return nil end
+    local coverage = {}
+    for _, root in ipairs(lexer.roots or {}) do
+        if root.name:sub(1, #prefix) == prefix then
+            coverage[#coverage + 1] = root.name
+        end
+    end
+    if #coverage == 0 then return nil end
+    -- Leave the suffix to the lexer. It may contain further require calls.
+    lexer.syntax_depth = lexer.syntax_depth + 1
+    lexer:openExpressionDelimiter()
+    return {name=prefix .. "*", line=line, optional=optional, covered_by=coverage,
+        inspected={ok=true, type="builtin", classification="dynamic", reason="declared-modules"}}
+end
+
 --@description: Parse a pcall(require, 'module') statement
 --@param self: LuaLexer - Lexer instance
 --@return: string|nil - Module name when valid, nil otherwise
@@ -1060,6 +1076,8 @@ function LuaLexer:parsePcallRequire()
 
     self:skipTrivia()
     if self.source:sub(self.pos, self.pos + 1) == ".." then
+        local declared = declaredRequire(self, module_name, require_line, true)
+        if declared then return declared end
         error(errors.dynamicRequire(
             self.file_path,
             require_line,
@@ -1158,20 +1176,8 @@ function LuaLexer:parseRequire()
         if has_paren then
             self:skipTrivia()
             if self.source:sub(self.pos, self.pos + 1) == ".." then
-                local coverage = {}
-                if module_name:match("^[%w_][%w_.%-]*%.$") then
-                    for _, root in ipairs(self.roots or {}) do
-                        if root.name:sub(1, #module_name) == module_name then
-                            coverage[#coverage + 1] = root.name
-                        end
-                    end
-                end
-                if #coverage > 0 then
-                    self.syntax_depth = self.syntax_depth + 1
-                    self:openExpressionDelimiter()
-                    return {name=module_name .. "*", line=saved_line, covered_by=coverage,
-                        inspected={ok=true, type="builtin", classification="dynamic", reason="declared-modules"}}
-                end
+                local declared = declaredRequire(self, module_name, saved_line)
+                if declared then return declared end
                 error(errors.dynamicRequire(
                     self.file_path,
                     saved_line,
@@ -1802,6 +1808,7 @@ function DependencyAnalyzer.new(entry_script, max_dependencies, opts)
     self.roots = opts and opts.roots or {}
     self.roots_only = opts and opts.roots_only
     self.manual = opts and opts.manual
+    self.is_excluded = opts and opts.is_excluded
     self.visited          = {}
     self.stack            = {}
     self.dep_graph        = {}
@@ -1820,23 +1827,22 @@ end
 function DependencyAnalyzer:analyze()
     self:analyzeRecursive(self.entry_script)
 
-    -- Defensive final check; analyzeRecursive already enforces max_dependencies
-    -- incrementally. Kept as an assertion for incomplete internal states.
-    local total = 0
-    for _ in pairs(self.visited) do
-        total = total + 1
-    end
-    total = total - 1
-
-    if total > self.max_dependencies then
-        error(errors.dependencyLimitExceeded(total, self.max_dependencies))
-    end
-
     return {
         scripts   = self:generateManifest(),
         libraries = self.native_libs,
         source_hashes = self.source_hashes,
     }
+end
+
+-- Excluded files still need scanning for transitive imports. Only retained
+-- files consume the dependency count, while all reads use the byte limits.
+local function countDependency(analyzer, filename)
+    if analyzer.is_excluded and analyzer.is_excluded(filename) then return end
+    local prospective = analyzer.dep_count + 1
+    if prospective > analyzer.max_dependencies then
+        error(errors.dependencyLimitExceeded(prospective, analyzer.max_dependencies))
+    end
+    analyzer.dep_count = prospective
 end
 
 --@description: Record a structured trace item for one require resolution
@@ -1885,11 +1891,7 @@ function DependencyAnalyzer:analyzeRecursive(script_path)
     end
 
     if script_path ~= self.entry_script then
-        local prospective = self.dep_count + 1
-        if prospective > self.max_dependencies then
-            error(errors.dependencyLimitExceeded(prospective, self.max_dependencies))
-        end
-        self.dep_count = prospective
+        countDependency(self, script_path)
     end
 
     if not fileExists(script_path) then
@@ -1928,11 +1930,7 @@ function DependencyAnalyzer:analyzeRecursive(script_path)
             if inspected.type ~= "builtin" then
                 if inspected.type == "native" then
                     if not self.native_set[inspected.path] then
-                        local prospective = self.dep_count + 1
-                        if prospective > self.max_dependencies then
-                            error(errors.dependencyLimitExceeded(prospective, self.max_dependencies))
-                        end
-                        self.dep_count = prospective
+                        countDependency(self, inspected.path)
                         self.native_set[inspected.path] = true
                         self.native_libs[#self.native_libs + 1] = inspected.path
                     end

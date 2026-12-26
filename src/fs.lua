@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-11
 Updated:
-    2026-12-12
+    2026-12-26
 ]]
 
 if package.config:sub(1, 1) == "\\" then
@@ -205,14 +205,24 @@ function M.writeChunks(path, producer, limit)
     return true
 end
 
+-- Keep the link test first. Use the same classification for individual
+-- probes and for batches supplied as literal arguments by find.
+local CLASSIFY_PATH = [[
+if test -L "$item"; then kind=reparse
+elif test -f "$item"; then kind=file
+elif test -d "$item"; then kind=directory
+elif test -e "$item"; then kind=other
+else kind=missing
+fi
+]]
+local ENTRY_TYPES = {file=true, directory=true, reparse=true, other=true}
+
 function M.pathType(path)
     if not validPath(path) then return "other" end
-    local quoted = process.quote(path)
-    if process.output("test -L " .. quoted) then return "reparse" end
-    if process.output("test -f " .. quoted) then return "file" end
-    if process.output("test -d " .. quoted) then return "directory" end
-    if process.output("test -e " .. quoted) then return "other" end
-    return "missing"
+    local ok, kind = process.output("item=" .. process.shellQuote(path) .. "\n"
+        .. CLASSIFY_PATH .. [[printf '%s' "$kind"]])
+    if ok and (kind == "missing" or ENTRY_TYPES[kind]) then return kind end
+    return "other", kind or "cannot determine path type"
 end
 
 function M.makeDirectory(path)
@@ -369,39 +379,53 @@ function M.setExecutable(path)
     return true
 end
 
-function M.listDirectory(root, remaining)
-    local ok, output = process.nativeOperation("children", {root, tostring(remaining + 1)})
-    if not ok then return nil, output end
+local function parseInventory(output, root)
     local entries = {}
-    for kind, name in output:gmatch("([^%z]+)%z([^%z]+)%z") do
-        entries[#entries + 1] = {path=name, type=kind}
+    local position, prefix = 1, ""
+    if root then
+        -- find's -path interprets brackets and wildcards even when quoted.
+        -- Check the root literally and omit it from the relative inventory.
+        local header = "directory\0" .. root .. "\0"
+        if output:sub(1, #header) ~= header then return nil, "missing POSIX tree root" end
+        position = #header + 1
+        prefix = root == "/" and root or root .. "/"
+    end
+    while position <= #output do
+        local separator = output:find("\0", position, true)
+        local terminator = separator and output:find("\0", separator + 1, true)
+        if not terminator then return nil, "incomplete POSIX tree inventory" end
+        local kind = output:sub(position, separator - 1)
+        local name = output:sub(separator + 1, terminator - 1)
+        if not ENTRY_TYPES[kind] or #name <= #prefix or name:sub(1, #prefix) ~= prefix then
+            return nil, "unexpected POSIX tree entry: " .. name
+        end
+        entries[#entries + 1] = {path=name:sub(#prefix + 1), type=kind}
+        position = terminator + 1
     end
     table.sort(entries, function(a, b) return a.path < b.path end)
     return entries
 end
 
+function M.listDirectory(root, remaining)
+    local ok, output = process.nativeOperation("children", {root, tostring(remaining + 1)})
+    if not ok then return nil, output end
+    return parseInventory(output)
+end
+
+local LIST_TREE = "set -eu\nfor item do\n" .. CLASSIFY_PATH .. [[
+    printf '%s\000%s\000' "$kind" "$item"
+done
+]]
+
 function M.listTree(root)
     if M.pathType(root) ~= "directory" then return nil, "tree root is not a directory" end
-    local entries = {}
-    -- BSD find has -print0 but not GNU find's -mindepth.  Exclude the
-    -- explicitly quoted root instead, preserving NUL-safe inventories.
-    local quoted_root = process.quote(root)
-    local ok, output = process.output(
-        "find " .. quoted_root .. " ! -path " .. quoted_root .. " -print0"
-    )
+    root = root:gsub("/+$", "")
+    if root == "" then root = "/" end
+    if root:sub(1, 1) ~= "/" then root = "./" .. root end
+    local ok, output = process.output("find " .. process.shellQuote(root)
+        .. " -exec sh -c " .. process.shellQuote(LIST_TREE) .. " sh {} +")
     if not ok then return nil, output end
-    output = tostring(output)
-    local position = 1
-    while position <= #output do
-        local terminator = output:find("\0", position, true)
-        if not terminator then return nil, "incomplete POSIX tree inventory" end
-        local absolute = output:sub(position, terminator - 1)
-        local relative = absolute:sub(#root + 1):gsub("^/", "")
-        entries[#entries + 1] = { path = relative, type = M.pathType(absolute) }
-        position = terminator + 1
-    end
-    table.sort(entries, function(left, right) return left.path < right.path end)
-    return entries
+    return parseInventory(output, root)
 end
 
 function M.removeFile(path)

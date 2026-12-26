@@ -33,7 +33,13 @@ function Invoke-Logged([string]$Program, [string[]]$Arguments) {
 function Initialize-Msvc {
     $programFiles = ${env:ProgramFiles(x86)}
     $vswhere = Join-Path $programFiles 'Microsoft Visual Studio\Installer\vswhere.exe'
-    $installation = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
+    if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) { throw 'vswhere.exe was not found' }
+    $query = @('-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+        '-property', 'installationPath')
+    $installation = & $vswhere @query
+    if (-not $installation) { $installation = & $vswhere @query -prerelease }
+    if (-not $installation) { throw 'MSVC x86/x64 build tools were not found' }
+    $installation = $installation.Trim()
     $toolVersion = (Get-Content (Join-Path $installation 'VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
     $tools = Join-Path $installation "VC\Tools\MSVC\$toolVersion"
     $sdk = Join-Path $programFiles 'Windows Kits\10'

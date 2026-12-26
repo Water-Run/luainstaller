@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-12
 Updated:
-    2026-10-15
+    2026-12-26
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -84,6 +84,46 @@ local called, failure = pcall(function()
     assert(not rejected.ok and rejected.error.type == "ResourceLimitExceededError"
         and rejected.error.resource == "trace-bytes" and rejected.error.limit == 128,
         rejected.error and rejected.error.message or "trace budget was ignored")
+
+    -- A protected require can handle a missing plugin, but cannot turn a
+    -- tracer failure into a successful build with a missing dependency.
+    assert(fs.writeFile(file, "assert(not pcall(require, 'luai_missing_optional'))\n"))
+    local optional = api.analyze({entry=file, discovery_mode="runtime"})
+    assert(optional.ok and #optional.dependencies.scripts == 0, "missing optional module was rejected")
+    assert(fs.writeFile(dependency, "return '" .. string.rep("x", 128) .. "'\n"))
+    for _, ending in ipairs({"", "os.exit(0)"}) do
+        assert(fs.writeFile(file, "pcall(require, 'dependency')\n" .. ending))
+        rejected = api.analyze({entry=file, discovery_mode="runtime", max_source_bytes=64})
+        assert(not rejected.ok and rejected.error.type == "ResourceLimitExceededError"
+            and rejected.error.resource == "source-bytes" and rejected.error.limit == 64
+            and rejected.error.path == dependency, "protected require hid an oversized source: " .. ending)
+    end
+    assert(fs.writeFile(file, "package.preload.dependency = function() return true end\n"
+        .. "pcall(require, 'dependency')\n"))
+    rejected = api.analyze({entry=file, discovery_mode="runtime"})
+    assert(not rejected.ok and rejected.error.type == "DiscoveryError",
+        "protected require hid an unverifiable loader")
+    assert(fs.writeFile(file, "error('LUAINSTALLER_RESOURCE_LIMIT:source-bytes:17')\n"))
+    rejected = api.analyze({entry=file, discovery_mode="runtime"})
+    assert(not rejected.ok and rejected.error.type == "DiscoveryError" and rejected.error.command_status,
+        "application output was mistaken for a tracer limit")
+
+    local optional_call = "pcall(require, 'dependency')\n"
+    local module_source = "return true\n"
+    assert(fs.writeFile(file, optional_call))
+    assert(fs.writeFile(dependency, module_source))
+    local budget = #optional_call + #module_source
+    local exact = api.analyze({entry=file, discovery_mode="runtime", max_bundle_bytes=budget})
+    assert(exact.ok and #exact.dependencies.scripts == 1, "exact runtime input budget was rejected")
+    rejected = api.analyze({entry=file, discovery_mode="runtime", max_bundle_bytes=budget - 1})
+    assert(not rejected.ok and rejected.error.type == "ResourceLimitExceededError"
+        and rejected.error.resource == "bundle-bytes" and rejected.error.limit == budget - 1
+        and rejected.error.path == dependency, "protected require hid the aggregate snapshot limit")
+    assert(fs.writeFile(file, "for i=1,66 do package.loaded.dependency=nil; pcall(require, 'dependency') end\n"))
+    rejected = api.analyze({entry=file, discovery_mode="runtime", max_deps=1})
+    assert(not rejected.ok and rejected.error.type == "ResourceLimitExceededError"
+        and rejected.error.resource == "trace-records" and rejected.error.limit == 65,
+        "protected require hid the runtime record limit")
 end)
 assert(fs.removeTree(root))
 assert(called, failure)

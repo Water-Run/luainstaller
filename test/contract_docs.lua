@@ -13,7 +13,7 @@ File:
 Date:
     2026-06-27
 Updated:
-    2026-12-15
+    2026-12-26
 ]]
 
 dofile("test/release_docs_contract.lua")
@@ -225,6 +225,13 @@ require("plugin." .. name)
     })
     assert(explicit_dynamic.ok and #explicit_dynamic.dependencies.scripts == 2,
         "manual discovery with includes must support computed require names")
+    write_file(dynamic_root .. "/optional.lua", "pcall(require, 'plugin.' .. name)\n")
+    local declared = luainstaller.analyze({
+        entry = dynamic_root .. "/optional.lua",
+        modules = {"plugin.dynamic"},
+    })
+    assert(declared.ok and #declared.dependencies.scripts == 1)
+    assert(find_trace(declared.trace, "plugin.*").optional)
 
     local limit_root = root .. "/limit"
     mkdir(limit_root)
@@ -268,7 +275,7 @@ require("plugin.extra")
     local automatic = luainstaller.analyze({
         entry = root .. "/app/main.lua",
         exclude = { alpha, "storage.lua", "plugin/extra.lua" },
-        max_deps = 20,
+        max_deps = 1,
     })
     assert(automatic.ok == true, automatic.error and automatic.error.message)
     assert(#automatic.dependencies.scripts == 0,

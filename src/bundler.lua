@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-12-15
+    2026-12-26
 ]]
 
 local launcher = require("luainstaller.launcher")
@@ -87,14 +87,14 @@ local function contentHash(content, algorithm)
     })
 end
 
-local function fileContentHash(file_path, algorithm)
+local function fileContentHash(file_path, algorithm, limit)
     if fs.pathType(file_path) ~= "file" then
         return nil, "path is not a regular file"
     end
     if algorithm == "sha256" then
-        return hash_mod.sha256File(file_path)
+        return hash_mod.sha256File(file_path, limit)
     end
-    local content, read_err = fs.readRegularFile(file_path)
+    local content, read_err = fs.readRegularFile(file_path, limit)
     if content == nil then return nil, read_err end
     return contentHash(content, algorithm)
 end
@@ -162,7 +162,7 @@ local function manifestSourceHashes(manifest)
     return hashes
 end
 
-local function verifyManifestSources(manifest)
+local function verifyManifestSources(manifest, opts)
     local algorithm = manifest and manifest.hash_algorithm
     local entries, entries_err = manifestSourceEntries(manifest)
     if not entries then return entries_err end
@@ -173,7 +173,8 @@ local function verifyManifestSources(manifest)
         local actual_hash = verified[source_key]
         if actual_hash == nil then
             local hash_err
-            actual_hash, hash_err = fileContentHash(source_path, algorithm)
+            local limit = source_path:lower():match("%.lua$") and opts.max_source_bytes or opts.max_bundle_bytes
+            actual_hash, hash_err = fileContentHash(source_path, algorithm, limit)
             if actual_hash == nil then
                 if type(hash_err) == "table" and hash_err.ok == false then
                     return hash_err
@@ -189,6 +190,20 @@ local function verifyManifestSources(manifest)
         end
     end
     return nil
+end
+
+-- Single-file builds perform another link after the private directory
+-- build. Verify the inputs at each publication boundary.
+function M.verifyInputs(opts)
+    if opts.before_publish then
+        local verified = opts.before_publish()
+        if not verified.ok then return verified end
+    end
+    if opts.manifest then
+        local err = verifyManifestSources(opts.manifest, opts)
+        if err then return err end
+    end
+    return {ok=true}
 end
 
 local function pathExists(path)
@@ -1941,7 +1956,7 @@ local function traceModuleMaps(trace)
         aliases[requested] = true
     end
     for _, item in ipairs(trace or {}) do
-        if item.selected_path and item.requested then
+        if item.reason ~= "excluded" and item.selected_path and item.requested then
             if item.classification == "lua" or item.selected_type == "lua" then
                 addAlias(lua_names, item.selected_path, item.requested)
             elseif item.classification == "native" or item.selected_type == "native" then
@@ -2194,12 +2209,7 @@ local function bundleOnedir(opts, lifecycle)
     end
     lifecycle.stage = out_dir
     local function abandon(failure)
-        local cleanup_err = removeTree(out_dir)
-        if cleanup_err and failure and failure.error then
-            failure.error.cleanup_error = cleanup_err.error and cleanup_err.error.message or tostring(cleanup_err)
-            failure.error.cleanup_path = out_dir
-        end
-        return releaseOutputLock(output_lock, failure or cleanup_err)
+        return releaseOutputLock(output_lock, result.cleanup(out_dir, removeTree, failure))
     end
 
     local exe_path = normalizePath(out_dir .. "/" .. exe_name)
@@ -2513,10 +2523,6 @@ local function bundleOnedir(opts, lifecycle)
         end
     end
 
-    err = verifyManifestSources(manifest)
-    if err then
-        return abandon(err)
-    end
     err = writeFile(
         normalizePath(luai_dir .. "/manifest.lua"),
         serializeManifest(manifest_mod.distribution(manifest))
@@ -2552,15 +2558,13 @@ local function bundleOnedir(opts, lifecycle)
         return abandon(err)
     end
 
+    local verified = M.verifyInputs(opts)
+    if not verified.ok then return abandon(verified) end
     local parents_ok, parents_error = fs.guardOutputParents(final_out_dir, parent_snapshot)
     if not parents_ok then
         return abandon(makeError("InvalidOutputError", "Output ancestor changed before publication", {
             path=final_out_dir, cause=parents_error,
         }))
-    end
-    if opts.before_publish then
-        local verified = opts.before_publish()
-        if not verified.ok then return abandon(verified) end
     end
     err = commitStagingDirectory(out_dir, final_out_dir, allowed_generated_entries, output_snapshot, output_lock)
     if err then
@@ -2629,29 +2633,14 @@ function M.bundleOnedir(opts)
     end)
     if called then return value end
 
-    local cause = type(value) == "table" and value.message or tostring(value)
-    local lowered_cause = tostring(cause or ""):lower()
-    local interrupted = lowered_cause == "interrupted"
-        or lowered_cause:find("interrupted!", 1, true) ~= nil
-    local failure = makeError(
-        interrupted and "InterruptedError" or "BuildFailedError",
-        interrupted and "Build interrupted" or "Build transaction was interrupted",
-        {
-        cause = tostring(cause or "unknown failure"),
-        output_path = lifecycle.output_path,
-        committed = lifecycle.committed and true or nil,
-        }
-    )
-    if lifecycle.stage then
-        local stage_cleanup_err = removeTree(lifecycle.stage)
-        if stage_cleanup_err then
-            failure.error.cleanup_error = stage_cleanup_err.error
-                and stage_cleanup_err.error.message or tostring(stage_cleanup_err)
-            failure.error.cleanup_path = lifecycle.stage
-        end
-    end
+    local failure = result.buildFailure(value, lifecycle)
+    failure = result.cleanup(lifecycle.stage, removeTree, failure)
     if lifecycle.lock then
-        failure = releaseOutputLock(lifecycle.lock, failure)
+        local released, release_result = pcall(releaseOutputLock, lifecycle.lock, failure)
+        if released then return release_result end
+        failure.error.lock_path = lifecycle.lock.path
+        failure.error.recovery_required = true
+        failure.error.recovery_error = result.fromThrown(release_result).error.message
     end
     return failure
 end

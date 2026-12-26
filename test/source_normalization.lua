@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-15
 Updated:
-    2026-10-15
+    2026-12-26
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -46,6 +46,15 @@ local root = assert(fs.makePrivateDirectory("source-normalization"))
 local called, failure = pcall(function()
     local entry = path.join(root, "main.lua")
     local dependency = path.join(root, "dependency.lua")
+    assert(fs.writeFile(dependency, "return 42\n"))
+    for _, prefix in ipairs({"", "\239\187\191"}) do
+        for _, ending in ipairs({"\n", "\r\n", "\r", "\n\r"}) do
+            assert(fs.writeFile(entry, prefix .. "#!lua" .. ending .. "require('dependency')\n"))
+            local traced = api.analyze({entry=entry, discovery_mode="runtime"})
+            assert(traced.ok and traced.dependencies.scripts[1] == dependency,
+                "runtime discovery skipped the first line after " .. string.format("%q", prefix .. ending))
+        end
+    end
     assert(fs.writeFile(entry, "#!/usr/bin/env lua\nlocal value = require('dependency')\r\n"
         .. "assert(value == 42); print('mixed-newline-ok')\n"))
     assert(fs.writeFile(dependency, "#!lua\nlocal base = 41\r\nreturn base + 1\n"))

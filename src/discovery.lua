@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-12-12
+    2026-12-26
 ]]
 
 local analyzer = require("luainstaller.analyzer")
@@ -78,14 +78,7 @@ local function removeTree(path)
 end
 
 local function cleanupWorkDir(path_value, failure)
-    local cleanup_err = path_value and removeTree(path_value) or nil
-    if cleanup_err and failure and failure.error then
-        failure.error.cleanup_error = cleanup_err.error
-            and cleanup_err.error.message or tostring(cleanup_err)
-        failure.error.cleanup_path = path_value
-        return failure
-    end
-    return failure or cleanup_err
+    return result.cleanup(path_value, removeTree, failure)
 end
 
 local function validateLuaInterpreter(interpreter, expected_abi)
@@ -173,6 +166,7 @@ end
 -- Match exact path, basename-only exclude, or path suffix with a "/" boundary.
 -- Excluding "util.lua" must not match "myutil.lua".
 local function isExcluded(file_path, excludes)
+    if not excludes or #excludes == 0 then return false end
     local normalized = normalizePath(file_path)
     local name = basename(normalized)
     for i = 1, #excludes do
@@ -364,6 +358,7 @@ local function staticPlan(opts, mode)
         roots = opts.application.roots,
         roots_only = mode ~= "static",
         manual = mode == "manual",
+        is_excluded = function(filename) return isExcluded(filename, opts.exclude) end,
         max_dependencies = opts.max_deps or DEFAULT_MAX_DEPS,
         max_source_bytes = opts.max_source_bytes,
         max_bundle_bytes = opts.max_bundle_bytes,
@@ -433,10 +428,20 @@ local function finalizeSourceSnapshots(plan, opts, initial_source_hashes)
     return plan
 end
 
+local function traceLimits(opts)
+    return {
+        ["source-bytes"] = opts.max_source_bytes or 8388608,
+        ["bundle-bytes"] = opts.max_bundle_bytes or 134217728,
+        ["trace-bytes"] = opts.max_trace_bytes or 33554432,
+        ["trace-records"] = (opts.max_deps or DEFAULT_MAX_DEPS) + 64,
+    }
+end
+
 -- Generated tracer for --discovery-mode runtime.
 -- Limits: modules that capture require before this patch runs are not traced;
 -- use --include for those. os.exit is wrapped so records are flushed first.
-local function traceScript(entry, output_path, opts)
+local function traceScript(entry_snapshot, output_path, opts, limits)
+    local entry = opts.entry
     local entry_dir = dirname(absolutePath(entry))
     local builtin_names = {}
     for _, name in ipairs(lua_abi.builtinNames()) do
@@ -484,12 +489,13 @@ if next(ffi_bindings) then
 end
 local output_path = %q
 local entry = %q
+local entry_snapshot = %q
 local entry_dir = %q
 local source_limit = %d
 local bundle_limit = %d
 local trace_limit = %d
 local record_limit = %d
-local snapshot_bytes = 0
+local snapshot_bytes = %d
 local written_bytes = 0
 local original_require = require
 local original_exit = os.exit
@@ -508,6 +514,20 @@ local records = {}
 local active_records = {}
 local wrapped_searchers = setmetatable({}, { __mode = "k" })
 local completion = "LUAINSTALLER_TRACE_V4_COMPLETE"
+local trace_failure
+-- An application can catch require errors. Preserve tracer failures through
+-- both normal return and os.exit, separately from application stdout/stderr.
+local function stop_trace(reason, path, detail)
+    if not trace_failure then
+        trace_failure = detail or (reason .. " exceeds its configured limit")
+        local out, open_err = original_io_open(output_path .. ".error", "wb")
+        if not out then error(open_err, 0) end
+        local written, write_err = out:write(reason, "\n", type(path) == "string" and path or entry)
+        local closed, close_err = out:close()
+        if not written or not closed then error(write_err or close_err, 0) end
+    end
+    error(trace_failure, 0)
+end
 local unpack_values = table.unpack or unpack
 local function pack_values(...)
     return { n = select("#", ...), ... }
@@ -522,28 +542,34 @@ local function load_text(source, chunk_name, environment)
     end
     return original_load(source, chunk_name, "t", environment)
 end
+local hex_digits = {}
+for byte = 0, 255 do hex_digits[string.char(byte)] = string.format("%%02x", byte) end
 local function hex(value)
-    return (tostring(value or ""):gsub(".", function(character)
-        return string.format("%%02x", string.byte(character))
-    end))
+    return ((value or ""):gsub(".", hex_digits))
 end
 local function write_all(out, ...)
     local added = 0
     for index = 1, select("#", ...) do added = added + #select(index, ...) end
     written_bytes = written_bytes + added
     if written_bytes > trace_limit then
-        error("LUAINSTALLER_RESOURCE_LIMIT:trace-bytes:" .. trace_limit, 0)
+        stop_trace("trace-bytes")
     end
     local wrote, write_err = out:write(...)
     if not wrote then error(tostring(write_err or "trace write failed"), 0) end
 end
 local function flush_records()
+    if trace_failure then error(trace_failure, 0) end
     written_bytes = 0
     local out, open_err = io.open(output_path, "wb")
     if not out then error(tostring(open_err or "cannot open trace output"), 0) end
     local ok, write_err = pcall(function()
         for _, record in ipairs(records) do
             local snapshot_kind = record.snapshot_kind or "none"
+            local state = record.cached and "cached" or "loaded"
+            -- Check the encoded size before allocating two bytes per input byte.
+            local size = 2 * (#record.name + #record.source + #(record.loader_path or "")
+                + #(record.loader_snapshot or "")) + #snapshot_kind + #state + 6
+            if written_bytes + size > trace_limit then stop_trace("trace-bytes") end
             write_all(
                 out,
                 hex(record.name), "\t",
@@ -551,7 +577,7 @@ local function flush_records()
                 hex(record.loader_path), "\t",
                 snapshot_kind, "\t",
                 hex(record.loader_snapshot), "\t",
-                record.cached and "cached" or "loaded", "\n"
+                state, "\n"
             )
         end
         write_all(out, completion, "\n")
@@ -585,20 +611,21 @@ local function strip_source(source)
     end
     return source
 end
-local function read_all(source_path)
+local function read_all(source_path, original_path)
+    if trace_failure then error(trace_failure, 0) end
     local input, open_err = original_io_open(source_path, "rb")
     if not input then return nil, open_err end
-    local content, read_err = input:read(source_limit + 1)
+    local content, read_err = input:read(math.min(source_limit, bundle_limit - snapshot_bytes) + 1)
     local closed, close_err = input:close()
     if content == nil and read_err then return nil, read_err end
     if not closed then return nil, close_err end
     content = content or ""
     if #content > source_limit then
-        error("LUAINSTALLER_RESOURCE_LIMIT:source-bytes:" .. source_limit, 0)
+        stop_trace("source-bytes", original_path or source_path)
     end
     snapshot_bytes = snapshot_bytes + #content
     if snapshot_bytes > bundle_limit then
-        error("LUAINSTALLER_RESOURCE_LIMIT:bundle-bytes:" .. bundle_limit, 0)
+        stop_trace("bundle-bytes", original_path or source_path)
     end
     return content
 end
@@ -674,7 +701,8 @@ local function wrap_searchers()
                     if type(loader_path) == "string" then
                         active.loader_path = loader_path
                     end
-                    capture_loader_snapshot(active, returned[1], loader_path)
+                    local captured, problem = pcall(capture_loader_snapshot, active, returned[1], loader_path)
+                    if not captured then stop_trace("loader", loader_path, problem) end
                 end
                 return unpack_values(returned, 1, returned.n)
             end
@@ -715,7 +743,7 @@ require = function(name)
     if not inflight_names[module_key]
         and (not cached or not recorded_names[module_key]) then
         if #records >= record_limit then
-            error("LUAINSTALLER_RESOURCE_LIMIT:trace-records:" .. record_limit, 0)
+            stop_trace("trace-records")
         end
         record = { name = module_key, source = source, cached = cached }
         records[#records + 1] = record
@@ -750,7 +778,8 @@ arg = { [0] = entry }
 local entry_arguments = pack_values(...)
 for i = 1, entry_arguments.n do arg[i] = entry_arguments[i] end
 local ok, err = pcall(function()
-    local chunk = assert(loadfile(entry))
+    local source = assert(read_all(entry_snapshot, entry))
+    local chunk = assert(load_text(strip_source(source), "@" .. entry, original_global))
     return chunk(unpack_values(entry_arguments, 1, entry_arguments.n))
 end)
 flush_records()
@@ -758,9 +787,8 @@ if not ok then
     error(err)
 end
 ]], table.concat(builtin_names, ","), table.concat(ffi_bindings, ","),
-        output_path, entry, entry_dir, opts.max_source_bytes or 8388608,
-        opts.max_bundle_bytes or 134217728, opts.max_trace_bytes or 33554432,
-        (opts.max_deps or DEFAULT_MAX_DEPS) + 64,
+        output_path, entry, entry_snapshot, entry_dir, limits["source-bytes"],
+        limits["bundle-bytes"], limits["trace-bytes"], limits["trace-records"], opts.application.bytes,
         opts.trace_data and string.format("%q", opts.trace_data) or "nil", table.concat(search), table.concat(native))
 end
 
@@ -825,7 +853,7 @@ local function parseTraceOutput(path, opts)
     return records
 end
 
-local function runtimePlan(opts, lifecycle)
+local function runtimePlan(opts, lifecycle, entry_content)
     local expected_abi, abi_err = lua_abi.current()
     if not expected_abi then
         return nil, makeError("ToolchainError", tostring(abi_err), {
@@ -867,7 +895,16 @@ local function runtimePlan(opts, lifecycle)
     end
     local script_path = normalizePath(work_dir .. "/trace.lua")
     local output_path = normalizePath(work_dir .. "/trace.txt")
-    local err = writeFile(script_path, traceScript(opts.entry, output_path, opts))
+    -- Run the exact entry bytes already validated by the public API. Keep
+    -- the original chunk name, arg[0] and search paths for application code.
+    local entry_snapshot = opts.entry
+    if entry_content then
+        entry_snapshot = path.join(work_dir, "entry.lua")
+        local copy_err = writeFile(entry_snapshot, entry_content)
+        if copy_err then return nil, cleanupWorkDir(work_dir, copy_err) end
+    end
+    local limits = traceLimits(opts)
+    local err = writeFile(script_path, traceScript(entry_snapshot, output_path, opts, limits))
     if err then
         return nil, cleanupWorkDir(work_dir, err)
     end
@@ -881,10 +918,6 @@ local function runtimePlan(opts, lifecycle)
     local timeout = opts.runtime_timeout or 30
     local ok, output, status = process.outputCommand(identity.path, args, environment, {timeout_seconds=timeout})
     if not ok then
-        local resource, limit = tostring(output):match("LUAINSTALLER_RESOURCE_LIMIT:([a-z%-]+):(%d+)")
-        if resource then
-            return nil, cleanupWorkDir(work_dir, result.resourceLimit(resource, tonumber(limit), opts.entry))
-        end
         if status and status.reason == "timeout" then
             return nil, cleanupWorkDir(work_dir, makeError("RuntimeTimeoutError",
                 "Runtime discovery exceeded its time limit; use static discovery or increase runtime_timeout", {
@@ -896,12 +929,13 @@ local function runtimePlan(opts, lifecycle)
             limited.error.command_status = status
             return nil, cleanupWorkDir(work_dir, limited)
         end
+        local diagnostic = fs.readRegularFile(output_path .. ".error", 131072)
+        local reason, filename = (diagnostic or ""):match("^([a-z%-]+)\n(.+)$")
+        if limits[reason] then
+            return nil, cleanupWorkDir(work_dir, result.resourceLimit(reason, limits[reason], filename))
+        end
         local message = "Runtime require tracing failed"
-        if tostring(output):find(
-            "LUAINSTALLER_RUNTIME_LOADER_UNVERIFIABLE:",
-            1,
-            true
-        ) then
+        if reason == "loader" then
             message = "Runtime discovery requires a verified Lua source loader; use static discovery for other loaders"
         end
         local trace_err = makeError("DiscoveryError", message, {
@@ -927,7 +961,7 @@ local function runtimePlan(opts, lifecycle)
     local max_dependencies = opts.max_deps or DEFAULT_MAX_DEPS
 
     local function addScript(source_path)
-        if script_seen[source_path] then return true end
+        if script_seen[source_path] or isExcluded(source_path, opts.exclude) then return true end
         if #scripts >= max_dependencies then
             return nil, makeError(
                 "DependencyLimitExceededError",
@@ -1117,7 +1151,7 @@ function M.plan(opts, config)
         raw, err = staticPlan(opts, mode)
     elseif mode == "runtime" then
         local lifecycle = {}
-        local called, runtime_result, runtime_error = pcall(runtimePlan, opts, lifecycle)
+        local called, runtime_result, runtime_error = pcall(runtimePlan, opts, lifecycle, config.entry_content)
         if called then
             raw, err = runtime_result, runtime_error
         else

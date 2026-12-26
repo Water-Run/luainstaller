@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-13
 Updated:
-    2026-10-13
+    2026-12-26
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -74,8 +74,8 @@ local called, failure = pcall(function()
         end
         bundler.bundleOnedir = function(options)
             local response = bundle_onedir(options)
-            assert(response.ok, response.error and response.error.message)
             built = response
+            if not response.ok then return response end
             if fault == "failed-result-remap" then
                 return {ok=false, error={type="FilesystemError", message="injected post-publication error", committed=true}}
             end
@@ -84,6 +84,9 @@ local called, failure = pcall(function()
         moon.remap = fault == "failed-result-remap" and interrupt or remap
         local response = api.bundle({entry=entry, out=path.join(root, "committed-" .. fault)})
         moon.prepare, moon.remap, bundler.bundleOnedir = prepare, remap, bundle_onedir
+        if not built or not built.ok then
+            error(require("luainstaller.cli_present").errorText((built or response).error, true))
+        end
         assert(not response.ok and response.error.type == "InterruptedError" and response.error.committed,
             fault .. " lost the already committed output state")
         local ran, output = process.outputCommand(built.executable, {}, {LUA_PATH="", LUA_CPATH=""})

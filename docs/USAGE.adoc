@@ -172,11 +172,13 @@ luai -b app/main.lua --file --search-dir vendor --module 'drivers.*' \
   --add-data templates=app/templates -o build/report
 ----
 
-One `--module drivers.csv` covers just that choice for
-`require("drivers." .. name)`. The quoted wildcard collects the first matching
-source package, including subdirectories. In manual mode list the dependencies
-too. Use `--search-dir` once per directory in search order, for example the Lua
-and C module directories of a LuaRocks tree.
+Use `--module drivers.csv` if you only need the CSV driver. The quoted wildcard
+collects the first matching source package, including subdirectories.
+Both forms work with `require("drivers." .. name)` and
+`pcall(require, "drivers." .. name)`.
+
+In manual mode list the dependencies too. Use `--search-dir` once per directory
+in search order, for example the Lua and C module directories of a LuaRocks tree.
 
 A directory mapping copies its contents. For a single file, include the
 filename in the destination. Read the files from `package.luai_resource_dir`.
@@ -321,7 +323,8 @@ and treat the input as Lua. In the API, set `moon_detect = false`.
 `--no-depscan`:: same as `-d manual`
 `--include PATH`:: add a source file the scan missed
 `--ffi-library NAME=PATH`:: bundle a named LuaJIT FFI library; see xref:LUAJIT.adoc[LuaJIT packaging]
-`--exclude NAME`:: leave out a dependency (path, file name or path suffix)
+`--exclude NAME`:: leave out a dependency by path, file name or path suffix.
+Excluded files don't count toward `--max-deps`.
 `--max-deps N`:: limit the combined Lua and native dependency files, including
 explicit inputs and FFI libraries (default 36); FFI names are also capped at N
 

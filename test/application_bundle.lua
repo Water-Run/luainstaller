@@ -8,7 +8,7 @@ File:
 Date:
     2026-12-12
 Updated:
-    2026-12-12
+    2026-12-26
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -72,6 +72,21 @@ assert(file:close())
     end
     local plan = success(api.trace(opts))
     assert(#plan.dependencies.scripts == 3 and #plan.dependencies.data == 41)
+    local application = require("luainstaller.application")
+    local data_opts = {entry=entry, data=opts.data, max_bundle_bytes=1024}
+    local inputs = assert(application.collect(data_opts))
+    local list = fs.listDirectory
+    fs.listDirectory = function() error("interrupted!", 0) end
+    local interrupted = application.verify(data_opts, nil, inputs)
+    fs.listDirectory = list
+    fails(interrupted, "InterruptedError")
+    opts.entry = write("optional.lua", "local ok, driver = pcall(require, 'drivers.' .. ...)\n")
+    local optional = success(api.trace(opts))
+    local request = assert(harness.find_trace(optional.trace, "drivers.*"))
+    assert(request.optional and request.classification == "dynamic" and #request.covered_by == 3)
+    opts.entry = write("uncovered.lua", "pcall(require, 'other.' .. ...)\n")
+    fails(api.analyze(opts), "DynamicRequireError")
+    opts.entry = entry
     opts.modules = {"drivers.csv"}
     assert(#success(api.analyze(opts)).dependencies.scripts == 2)
     opts.modules = {"drivers.*"}

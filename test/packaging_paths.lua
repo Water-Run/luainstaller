@@ -8,7 +8,7 @@ File:
 Date:
     2026-12-10
 Updated:
-    2026-12-10
+    2026-12-26
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -115,6 +115,21 @@ print("both loaded")
     assert(fs.removeTree(path.join(dir, "beta")))
     assert(fs.removeFile(entry))
     for _, executable in ipairs(programs) do assert(run(executable):find("both loaded", 1, true)) end
+end)
+
+check("excluded-alias", function(dir)
+    local project = path.join(dir, "project")
+    assert(fs.makeDirectory(project))
+    local entry = path.join(project, "main.lua")
+    local original = path.join(project, "choice.lua")
+    local replacement = path.join(dir, "choice.lua")
+    assert(fs.writeFile(entry, "print(require('choice'))\n"))
+    assert(fs.writeFile(original, "return 'original'\n"))
+    assert(fs.writeFile(replacement, "return 'replacement'\n"))
+    local built = build(entry, path.join(dir, "app"), {exclude={original}, include={replacement}})
+    assert(fs.removeTree(project))
+    assert(fs.removeFile(replacement))
+    assert(run(built.executable):find("replacement", 1, true))
 end)
 
 check("fixed-path", function(dir)

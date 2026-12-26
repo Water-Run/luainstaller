@@ -8,7 +8,7 @@ File:
 Date:
     2026-10-15
 Updated:
-    2026-10-15
+    2026-12-26
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -81,6 +81,16 @@ local called, failure = pcall(function()
         rejected(api.analyze({entry=entry, include={second}, max_deps=1, discovery_mode=mode}),
             "discovered plus explicit / " .. mode)
     end
+    assert(fs.writeFile(first, "return require('second')\n"))
+    for _, mode in ipairs({"static", "runtime"}) do
+        local filtered = api.analyze({entry=entry, discovery_mode=mode, exclude={"first.lua"}, max_deps=1})
+        assert(filtered.ok and #filtered.dependencies.scripts == 1
+            and filtered.dependencies.scripts[1] == second, mode .. " counted an excluded dependency")
+        assert(harness.find_trace(filtered.trace, "first").reason == "excluded")
+        rejected(api.analyze({entry=entry, discovery_mode=mode, max_deps=1}),
+            "transitive dependencies / " .. mode)
+    end
+    assert(fs.writeFile(first, "return 1\n"))
 
     -- Analysis selects native files without executing them. Their content is
     -- immaterial to the dependency-count boundary under test.
@@ -92,6 +102,9 @@ local called, failure = pcall(function()
     package.cpath = path.join(root, "?" .. extension) .. ";" .. old_cpath
     assert(fs.writeFile(entry, "require('native_first'); require('native_second')\n"))
     rejected(api.analyze({entry=entry, max_deps=1}), "native modules")
+    local filtered_native = api.analyze({entry=entry, max_deps=1, exclude={native_first}})
+    assert(filtered_native.ok and #filtered_native.dependencies.libraries == 1
+        and filtered_native.dependencies.libraries[1] == native_second, "excluded native file consumed the budget")
     local exact_native = api.analyze({entry=entry, max_deps=2})
     assert(exact_native.ok and #exact_native.dependencies.libraries == 2)
     assert(fs.writeFile(entry, "require('native_first'); require('first')\n"))

@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-16
 Updated:
-    2026-12-15
+    2026-12-26
 ]]
 
 local fs = require("luainstaller.fs")
@@ -350,7 +350,7 @@ local function qualifyNativeCollisions(entries, trace, ffi_libraries, target_os)
 
     local names = {}
     for _, item in ipairs(trace) do
-        if (item.selected_type == "native" or item.classification == "native")
+        if item.reason ~= "excluded" and (item.selected_type == "native" or item.classification == "native")
             and item.selected_path and type(item.requested) == "string" then
             local source = absolutePath(item.selected_path)
             if not names[source] or item.requested < names[source] then names[source] = item.requested end

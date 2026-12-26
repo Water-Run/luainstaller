@@ -7,6 +7,22 @@ truth for the exact contents of a published version.
 
 == Unreleased
 
+* `--module` declarations also cover optional plugins loaded with
+  `pcall(require, "drivers." .. name)`.
+* Excluded dependencies no longer consume `--max-deps` or conflict with
+  a replacement module supplied through `--include`.
+* Runtime discovery runs the validated entry script and handles mixed
+  line endings after a shebang. It reports oversized or unverifiable
+  modules even when the application catches the load error.
+* Single-file builds check for changed sources again after linking.
+  A failure in the private build directory no longer reports that the
+  final program was published.
+* On Unix, builds handle output folders with literal brackets in their names.
+* Windows can compile the native helper when the temporary directory name
+  contains spaces or an ampersand.
+* If cleanup also fails after a build or runtime discovery error, the Lua
+  API preserves the original error and reports the remaining workspace.
+
 == 1.9.1 - 2026-12-15
 
 === Changes

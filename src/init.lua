@@ -10,7 +10,7 @@ File:
 Date:
     2026-02-22
 Updated:
-    2026-12-15
+    2026-12-26
 ]]
 
 
@@ -489,12 +489,6 @@ local function recordFailure(action, failure)
     return failure
 end
 
-local function dependencyPlan(opts, initial_source_hashes)
-    return discovery.plan(opts, {
-        initial_source_hashes = initial_source_hashes,
-    })
-end
-
 local function validateBundleMode(mode)
     if mode == "onedir" or mode == "onefile" then
         return nil
@@ -566,8 +560,9 @@ local function analyzeContext(opts, config)
     end
 
     local entry_path = path.normalize(path.absolute(normalized.entry))
-    local dependencies, dep_err = dependencyPlan(normalized, {
-        [entry_path] = hash.sha256(entry_content),
+    local dependencies, dep_err = discovery.plan(normalized, {
+        entry_content = entry_content,
+        initial_source_hashes = {[entry_path] = hash.sha256(entry_content)},
     })
     if not dependencies then
         return nil, dep_err

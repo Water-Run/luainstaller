@@ -9,7 +9,7 @@ File:
 Date:
     2026-08-22
 Updated:
-    2026-12-15
+    2026-12-26
 ]]
 
 local function read_file(path)
@@ -69,6 +69,13 @@ expect_contains("docs/USAGE.adoc", "Use manual discovery with `--include`, or us
 expect_contains("docs/zh-CN/USAGE.adoc", "用手动模式配合 `--include` 列出模块， 或者改用运行时模式。")
 expect_contains("docs/USAGE.adoc", "limit the combined Lua and native dependency files")
 expect_contains("docs/zh-CN/USAGE.adoc", "限制 Lua 和原生依赖文件的合计数量")
+for _, guide in ipairs({"docs/USAGE.adoc", "docs/zh-CN/USAGE.adoc"}) do
+    expect_contains(guide, 'pcall(require, "drivers." .. name)')
+end
+for _, guide in ipairs({"docs/TROUBLESHOOTING.adoc", "docs/zh-CN/TROUBLESHOOTING.adoc"}) do
+    expect_contains(guide, "--module 'plugins.*'")
+    expect_contains(guide, "generate-onefile-payload.lua")
+end
 for _, suite in ipairs({"entry_arguments", "packaging_paths", "application_bundle", "native_application", "dependency_limits", "source_normalization", "logger_order", "lock_identity", "cli_lifecycle", "progress_lifecycle", "publish_noreplace"}) do
     expect_contains("docs/TESTING.adoc", "test/" .. suite .. ".lua")
     expect_contains("docs/zh-CN/TESTING.adoc", "test/" .. suite .. ".lua")

@@ -94,8 +94,8 @@ Windows 检查重解析点，并在文件操作期间持有祖先目录句柄；
 
 * *环境一致吗？* 让 `luai` 使用与你的脚本相同的 `LUA_PATH` 和
   `LUA_CPATH`，以及相同的 Lua 版本。
-* *名称是计算出来的？* 扫描器看不到 `require("plugins." .. name)`。
-  用 `--include` 补上这些文件，或者使用 `-d runtime`。
+* *名称是计算出来的？* 对于 `require("plugins." .. name)`，用 `--module 'plugins.*'` 声明插件。
+  其他动态名称可以用 `-d manual` 配合 `--include` 列出依赖，或用 `-d runtime` 运行脚本。
 * *`require` 被隐藏了？* 只有 `require` 和 `local require = require`
   会被跟踪，其他别名不会。
 * *模块太多？* 调高 `--max-deps`。
@@ -245,7 +245,9 @@ rm -rf "${TMPDIR:-/tmp}/luainstaller-onefile-$(id -u)"
 
 在 Windows 上，`unable to get ModuleFileName` 通常表示所选 Lua 运行时的路径
 长度超限。把 `TEMP` 和 `TMP` 设为较短的私有目录，再次运行产物。
-使用外部工具重链接时，也请选择较短的工作目录。
+
+如果导出的文件里有 `generate-onefile-payload.lua`，但 Lua 打不开它，
+把整个导出目录移到较短的路径下，再在那里重链接。
 
 [#troubleshooting-errors]
 == 错误类型

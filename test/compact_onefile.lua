@@ -8,7 +8,7 @@ File:
 Date:
     2026-12-15
 Updated:
-    2026-12-15
+    2026-12-26
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -175,7 +175,11 @@ local ok, problem = pcall(function()
     assert(fs.makeDirectory(damaged))
     ran, text = process.outputCommand(broken_export, {"--luainstaller-extract", damaged}, clean)
     assert(not ran and text:find("damaged export material", 1, true), text)
-    local folder = check_export(result.executable, "first", report)
+    -- Move the complete export before relinking. The original
+    -- digest directory can exceed the path limit of an external lua.exe.
+    local exported = check_export(result.executable, "first", report)
+    local folder = path.join(root, "relink")
+    assert(fs.rename(exported, folder))
     local manifest = assert(loadfile(path.join(folder, ".luai/manifest.lua")))()
     local recipe = manifest.relink
     assert(recipe and manifest.compression == "zlib" and manifest.gc_sections)

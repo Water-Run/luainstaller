@@ -8,7 +8,7 @@ File:
 Date:
     2026-07-14
 Updated:
-    2026-10-20
+    2026-12-26
 ]]
 
 local harness = dofile("test/support/harness.lua")
@@ -47,6 +47,22 @@ local root, unexpected_root_result = fs.makePrivateDirectory("windows-native")
 assert(root, unexpected_root_result)
 assert(unexpected_root_result == nil,
     "successful private-directory creation leaked an auxiliary return value")
+
+-- Use an extensionless Lua script so the parent does not pass its loaded
+-- helper DLL. The child must compile its own under the supplied TEMP path.
+local cold_temp = path.join(root, "temp with spaces & brackets (100%)")
+local cold_script = path.join(root, "cold-bootstrap")
+assert(fs.makeDirectory(cold_temp))
+assert(fs.writeFile(cold_script, harness.loader_prelude() .. [[
+assert(not os.getenv("LUAI_WINDOWS_HOST_DLL") or os.getenv("LUAI_WINDOWS_HOST_DLL") == "")
+local ready, detail = require("luainstaller.windows_host").call("pid")
+assert(ready, detail)
+print("cold bootstrap ok")
+]]))
+local cold_ok, cold_output = process.outputCommand(lua, {cold_script}, {
+    TEMP=cold_temp, TMP=cold_temp, LUAI_WINDOWS_HOST_DLL="",
+}, {timeout_seconds=120})
+assert(cold_ok and cold_output:find("cold bootstrap ok", 1, true), cold_output)
 
 local fixture = dofile("test/support/windows_fixture.lua")(root)
 local function checkRenameLock(kind, succeeds)

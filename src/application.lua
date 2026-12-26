@@ -8,7 +8,7 @@ File:
 Date:
     2026-12-12
 Updated:
-    2026-12-15
+    2026-12-26
 ]]
 
 local fs = require("luainstaller.fs")
@@ -300,6 +300,7 @@ end
 
 function M.verify(opts, resolver, plan)
     local current, err = M.collect(opts, resolver)
+    if err and err.error.type == "InterruptedError" then return err end
     if current then
         local function same(a, b)
             if #a ~= #b then return false end

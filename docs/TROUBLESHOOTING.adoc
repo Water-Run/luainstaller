@@ -103,8 +103,9 @@ bundle fails with `module 'x' not found`.
 
 * *Same environment?* Run `luai` with the same `LUA_PATH` and `LUA_CPATH`
   as your script, and with the same Lua version.
-* *Computed name?* `require("plugins." .. name)` can't be seen by the
-  scanner. Add the files with `--include`, or use `-d runtime`.
+* *Computed name?* For `require("plugins." .. name)`, declare the plugins
+  with `--module 'plugins.*'`. For other computed names, use `-d manual`
+  with `--include`, or run the script with `-d runtime`.
 * *Hidden `require`?* Only `require` and `local require = require` are
   followed. Other aliases aren't.
 * *Too many modules?* Raise `--max-deps`.
@@ -268,8 +269,10 @@ rm -rf "${TMPDIR:-/tmp}/luainstaller-onefile-$(id -u)"
 
 On Windows, `unable to get ModuleFileName` usually means the selected Lua
 runtime's path limit was exceeded. Choose a shorter private directory for
-`TEMP` and `TMP`, then run the bundle again. Use a short working directory
-when running external relinking tools.
+`TEMP` and `TMP`, then run the bundle again.
+
+If Lua can't open `generate-onefile-payload.lua` even though it's in the
+export, move the entire exported folder to a shorter path and relink there.
 
 [#troubleshooting-errors]
 == Error types

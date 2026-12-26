@@ -8,7 +8,7 @@ File:
 Date:
     2026-06-21
 Updated:
-    2026-12-15
+    2026-12-26
 ]]
 
 local bundler = require("luainstaller.bundler")
@@ -156,12 +156,7 @@ local function createPrivateDirectory(name, parent)
 end
 
 local function cleanupDirectory(path_value, failure)
-    local cleanup_err = path_value and removeTree(path_value) or nil
-    if cleanup_err and failure and failure.error then
-        failure.error.cleanup_error = cleanup_err.error and cleanup_err.error.message or tostring(cleanup_err)
-        failure.error.cleanup_path = path_value
-    end
-    return failure or cleanup_err
+    return result.cleanup(path_value, removeTree, failure)
 end
 
 -- The inventory pass only needs filenames and modes. Read and hash the
@@ -1986,6 +1981,12 @@ local function bundleOnefile(opts, lifecycle)
         additional_distribution_files = opts.additional_distribution_files,
     })
     if not staged.ok then
+        -- The inner directory is private. Even a failure after its rename
+        -- leaves the requested single-file destination unpublished.
+        if staged.error and staged.error.committed then
+            staged.error.committed = nil
+            staged.error.output_path = out_path
+        end
         return cleanupDirectory(work_dir, staged)
     end
 
@@ -2095,6 +2096,10 @@ local function bundleOnefile(opts, lifecycle)
     end
     local published = false
     if not err then
+        local verified = bundler.verifyInputs(opts)
+        if not verified.ok then err = verified end
+    end
+    if not err then
         local parents_ok, parents_error = fs.guardOutputParents(out_path, parent_snapshot)
         if not parents_ok then
             err = makeError("InvalidOutputError", "Output ancestor changed before publication", {
@@ -2104,12 +2109,6 @@ local function bundleOnefile(opts, lifecycle)
     end
     if not err then
         -- Don't replace an output created by another process during the build.
-        if opts.before_publish then
-            local verified = opts.before_publish()
-            if not verified.ok then err = verified end
-        end
-    end
-    if not err then
         local committed, publish_output = fs.publishFile(staged_exe, out_path)
         if not committed then
             if pathExists(out_path) or isSymlink(out_path) then
@@ -2164,26 +2163,9 @@ function M.bundleOnefile(opts)
     local called, built = xpcall(function() return bundleOnefile(opts, lifecycle) end,
         function(failure) return failure end)
     if called then return built end
-    local failure
-    if type(built) == "table" then
-        failure = result.fromThrown(built, "BuildFailedError")
-    else
-        local interrupted = tostring(built):lower():find("interrupted", 1, true) ~= nil
-        failure = makeError(interrupted and "InterruptedError" or "BuildFailedError",
-            interrupted and "Build interrupted" or "Single-file build was interrupted", {cause=tostring(built)})
-    end
-    failure.error.output_path = lifecycle.output_path
-    failure.error.committed = lifecycle.committed or nil
-    for _, directory in ipairs({lifecycle.output_stage or false, lifecycle.work_dir or false}) do
-        if directory then
-            local cleaned, cleanup_result = pcall(cleanupDirectory, directory, failure)
-            if not cleaned then
-                failure.error.cleanup_error = tostring(cleanup_result)
-                failure.error.cleanup_path = directory
-            end
-        end
-    end
-    return failure
+    local failure = result.buildFailure(built, lifecycle)
+    failure = cleanupDirectory(lifecycle.output_stage, failure)
+    return cleanupDirectory(lifecycle.work_dir, failure)
 end
 
 return M
