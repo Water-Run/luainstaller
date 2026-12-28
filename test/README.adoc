@@ -51,6 +51,11 @@ Verify the official Lua 5.1 through 5.5 contract, the selected native compiler
 and Lua ABI, onedir and onefile output, deterministic extraction, installed
 LuaRocks commands, and execution on a target whose `PATH` contains no Lua.
 
+`luajit_*.lua` and `tools/test-luajit.*`::
+Verify LuaJIT 2.1 runtime identity, syntax boundaries, builtin versus source
+modules, explicit `--ffi-library` handling, and shared integration suites on
+Linux x86_64 and Windows/MSVC x86_64.
+
 `support/`::
 Shared fixture, process, loader, and assertion helpers for the contract suites.
 
@@ -168,8 +173,7 @@ Remote coverage is driven by:
 [source,sh]
 ----
 sh tools/remote-test-linux.sh
-MAC_HOST=yymac06 sh tools/remote-test-macos.sh
-MAC_HOST=yymacstudio sh tools/remote-test-macos.sh
+MAC_HOST=<host alias from local lab config> sh tools/remote-test-macos.sh
 ----
 
 [source,powershell]
@@ -181,9 +185,9 @@ powershell.exe -NoLogo -NoProfile -NonInteractive `
 Remote scripts accept destructive paths only below normalized
 `/tmp/luainstaller-*` roots, transfer a `git archive` snapshot, and verify pinned
 source archives. Linux and macOS orchestration targets supplemental lab
-machines. Windows runs in GitHub Actions or a local native Windows environment
-with PowerShell, MSVC, and the Windows SDK; it does not use SSH, Wine, MinGW, or
-cross-compilation.
+machines. The Windows CI matrix runs in GitHub Actions or locally with
+PowerShell, MSVC, and the Windows SDK; native MinGW builds (including x86 PE
+5.0 checks) are run directly from a MinGW shell.
 
 == Adding coverage
 

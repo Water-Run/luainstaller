@@ -214,9 +214,10 @@ Keep the build output outside those directories.
 == Windows desktop applications
 
 Use a matching interpreter, compiler and Lua library. Build a static archive
-for a multi-file C module. This example uses 32-bit MinGW, static Lua and
-zlib, and an archive that exports `luaopen_yaca_native`. Run it from
-the application root with the resources and libraries in place.
+for a multi-file C module. This example (from `yaca`, targeting Windows 2000)
+uses 32-bit MinGW, static Lua and zlib, and an archive that exports
+`luaopen_yaca_native`. Run it from the application root with the resources
+and libraries in place.
 
 [source,bat]
 ----
@@ -243,10 +244,12 @@ Console programs keep the system code page by default. Use
 `--windows-utf8-args` or `--no-windows-utf8-args` to override it.
 This setting doesn't change how Lua opens filenames.
 
-With 32-bit MinGW, `--windows-version 5.0` sets both the OS version and the
-subsystem version in the PE header. It leaves the Windows API macros at 0x0501.
-Test the resulting program with the intended runtime and system libraries.
-`--gc-sections` lets the linker discard unused sections. For best results
+With 32-bit MinGW, `--windows-version 5.0` targets Windows 2000 by setting
+both the OS version and the subsystem version in the PE header to 5.0 and
+checking that generated code doesn't add post-2000 static imports. It leaves
+the Windows API macros at 0x0501; test the resulting program with the
+intended runtime and system libraries. `--gc-sections` lets the linker
+discard unused sections (supported on POSIX and Windows). For best results
 compile your static archives with function and data sections enabled.
 
 [cols="2,3",options="header"]
@@ -309,6 +312,9 @@ and treat the input as Lua. In the API, set `moon_detect = false`.
 
 [#usage-options]
 == All options
+
+Options for plugins, data, compression, MoonScript and Windows applications
+are covered in the sections above; limits follow below.
 
 .Output
 [horizontal]

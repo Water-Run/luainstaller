@@ -148,9 +148,10 @@ MSVC 也可以根据 DLL 的导出符号生成导入库。
 构建程序，把 `LUAI_HOST_CC` 设为一个 64 位编译器，`luainstaller` 只用它构建
 自己的辅助程序。这个 `lua.exe` 必须使用 Lua DLL，或导出 Lua C API。
 
-Windows XP::
-使用支持 XP 的编译器和 C 运行时。新版 Visual Studio 构建出的程序
-即使编译通过，在 XP 上也无法启动。从编译器自带的命令提示符运行。
+Windows 2000 / XP::
+使用支持对应 Windows 版本的编译器和 C 运行时（面向 Windows 2000 时，
+使用 32 位 MinGW 配合 `--windows-version 5.0`）。新版 Visual Studio 或
+UCRT 构建的程序即使编译通过，也无法在那里启动。从编译器自带的命令提示符运行。
 
 FreeBSD::
 不要加 `-ldl`；它只适用于 Linux。

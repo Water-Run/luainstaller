@@ -7,9 +7,10 @@ endif::[]
 
 xref:../../README.zh-CN.adoc#documentation-index[返回文档索引]
 
-使用启用了 FFI 的 LuaJIT 2.1。LuaJIT 打包在原生 Linux x86_64 和
-Windows x86_64 的 MSVC 环境中测试。生成的程序携带 LuaJIT 运行库，
-目标机器不需要安装 LuaJIT。
+使用启用了 FFI 的 LuaJIT 2.1。它与官方 Lua 共用同一套原生后端；CI 在
+原生 Linux x86_64（`default`、`lua52compat`、`nogc64`）与 Windows/MSVC
+x86_64（`default`、`lua52compat`）环境中测试 LuaJIT 2.1。生成的程序携带
+LuaJIT 运行库，目标机器不需要安装 LuaJIT。
 
 [#luajit-install]
 == 选择 LuaJIT
@@ -71,9 +72,11 @@ Lua API 使用 `ffi_libraries = { codec = "path/to/library" }`。
 [#luajit-onefile]
 == 单文件程序
 
-使用内置 FFI 和 `ffi.C` 的代码，在有匹配的静态 LuaJIT 库时可以使用
-`--file-mode no-extract`。C 模块和已声明的外部 FFI 库需要磁盘上的文件，
-因此 `auto` 会为它们选择 `extract`。
+使用内置 FFI、`ffi.C`、静态链接模块（`--static-module`）和 Windows 资源
+的代码，在有匹配的静态 LuaJIT 库（如 `libluajit-5.1.a` 或
+`lua51-static.lib`）时可以使用 `--file-mode no-extract`。动态 C 模块、
+已声明的外部 FFI 库、数据文件和私有共享库需要磁盘上的文件，因此 `auto`
+会为它们选择 `extract`。
 
 应用通过 `jit.on()` 和 `jit.off()` 控制 JIT 编译，打包后两种设置都可使用。
 

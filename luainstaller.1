@@ -44,7 +44,7 @@ Linux and macOS builds warn about external and missing libraries. Windows
 reports that DLL dependencies were not checked. These warnings do not stop builds.
 .PP
 Official Lua 5.1 through 5.5 and LuaJIT 2.1 with FFI are supported.
-LuaJIT is tested on native Linux x86_64 and Windows/MSVC x86_64.
+CI tests LuaJIT on native Linux x86_64 and Windows/MSVC x86_64.
 Discovery and linked runtimes match the active runtime kind, version and
 build configuration. Native modules match its Lua C ABI.
 .PP
@@ -55,11 +55,13 @@ when started. Cross-building is not provided.
 POSIX hosts can use either a shared liblua or a verified static liblua.a.
 Native profiles cover 32-bit and 64-bit Linux, Android/Termux, FreeBSD,
 macOS, and capability-compatible POSIX systems. Windows selects the native
-x86, x86_64, ARM, or ARM64 linker machine. Generated x86/x86_64 Windows code
-uses the Windows XP API floor and records the matching 5.01/5.02 PE subsystem;
-the compiler CRT and Lua DLL must independently be XP-compatible. Onefile uses
-an inherited-handle watchdog when XP rejects the newer Job Object kill-on-close
-flag.
+x86, x86_64, ARM, or ARM64 linker machine. Generated x86/x86_64 Windows code defaults to the Windows XP API floor and
+records the matching 5.01/5.02 PE subsystem; on 32-bit MinGW,
+\-\-windows\-version 5.0 targets Windows 2000 (PE OS and subsystem 5.0) and
+checks that generated code adds no post-2000 static imports. The compiler CRT
+and Lua library must independently match the target Windows version. Onefile
+uses an inherited-handle watchdog when an older Windows version rejects the
+Job Object kill-on-close flag.
 .PP
 .B luai
 and
@@ -227,7 +229,9 @@ Link a system library. Repeated names retain their order.
 Select the Windows subsystem. The default is console.
 .TP
 .BI \-\-windows\-version " 5.0"
-Set the x86 MinGW PE OS and subsystem versions to 5.0. Check the runtime and imports on your target.
+Set the x86 MinGW PE OS and subsystem versions to 5.0 (Windows 2000) and check
+that generated code adds no post-2000 static imports. Check the runtime and
+imports on your target.
 .TP
 .BI \-\-compression " none|zlib"
 Compress the bootstrap and relinking files in a no-extract program. The default is none.
@@ -244,6 +248,15 @@ Compile resources relative to the resource script directory.
 .TP
 .BR \-\-windows\-utf8\-args ", " \-\-no\-windows\-utf8\-args
 Enable or disable UTF-8 command line arguments. Enabled by default for GUI applications.
+.TP
+.BI \-\-color " mode" "\fR, \fP" \-\-no\-color
+Set color output to auto, always, or never (luainstaller; luai accepts and ignores these).
+.TP
+.BI \-\-progress " mode" "\fR, \fP" \-\-no\-progress
+Set stderr progress output to auto, plain, or off (luainstaller; luai accepts and ignores these).
+.TP
+.BI \-\-format " text|json"
+Select human text or a single JSON object on stdout (luainstaller only).
 .SS Log options
 .TP
 .BI \-\-limit " number"
@@ -319,7 +332,7 @@ directory renames, with a brief visibility gap, and is not crash-atomic. The
 moved backup is revalidated before publication and deletion; concurrent content
 aborts replacement and is restored or preserved at a reported backup path.
 .PP
-Manifest version 2 and the
+Manifest version 3 and the
 .B luainstaller-generated-output-v2
 marker use SHA\-256. The marker inventories every generated regular file and
 directory recursively; replacement requires the exact file set and hashes.
@@ -342,9 +355,10 @@ and
 .B LUA_CPATH
 cleared.
 .PP
-Pure-Lua no-extract mode loads embedded Lua in the same process and needs no
-extraction directory. Use --luainstaller-extract DIRECTORY to export licenses
-and relinking materials into an existing directory.
+Direct-start (no-extract) mode loads embedded Lua and any statically linked C
+modules in the same process without an extraction directory. Use
+\-\-luainstaller\-extract DIRECTORY to export licenses and relinking materials
+into an existing directory.
 .PP
 MoonScript .moon input uses the device's moonc compiler in a private working
 directory, then follows the Lua workflow. The generated application doesn't

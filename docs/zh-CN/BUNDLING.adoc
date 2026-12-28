@@ -34,10 +34,12 @@ app/
     │   └── lfs.so
     ├── licenses/
     │   ├── Lua-MIT.txt
+    │   ├── LuaJIT-MIT.txt
     │   ├── LGPL-3.0-or-later.txt
     │   └── GPL-3.0-or-later.txt
     └── build/                   <5>
         ├── launcher.c
+        ├── lua_min.h
         ├── generate-onefile-payload.lua
         └── RELINKING.adoc
 ----
@@ -122,7 +124,7 @@ mkdir materials
 [#bundling-licenses]
 == 打包内的许可证
 
-每个打包都带有 Lua 许可证（`Lua-MIT.txt`）、luainstaller 的许可证（LGPL，以及它所基于的 GPL 文本）、`THIRD_PARTY_NOTICES.md`，以及 `.luai/build/` 里生成的 C 源码。解包格式包含 `extractor.c`；免解包格式包含 `no-extract.c` 和材料导出器源码。两种格式都提供重建载荷的脚本。
+每个打包都带有 Lua 和 LuaJIT 许可证（`Lua-MIT.txt`、`LuaJIT-MIT.txt`）、luainstaller 的许可证（LGPL，以及它所基于的 GPL 文本）、`THIRD_PARTY_NOTICES.md`，以及 `.luai/build/` 里生成的 C 源码。解包格式包含 `extractor.c`；免解包格式包含 `no-extract.c` 和材料导出器源码。两种格式都提供重建载荷的脚本。
 
 把程序传给别人时请保留所有这些内容。你自己的依赖可能需要额外的声明。xref:RELINKING.adoc[重链接] 说明了这些文件的用途。
 

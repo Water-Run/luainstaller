@@ -81,7 +81,7 @@ cc -std=c99 -Wall -Wextra \
   .luai/build/extractor.c -o application-onefile
 ----
 
-在 Windows 上，使用与原打包相同的 MSVC 或 MinGW-w64 CRT 配置，并把匹配的 Lua DLL 放在可执行文件旁边。以 XP 为目标的可执行链接在 x86 上必须保留子系统版本 5.01，在 x86_64 上必须保留 5.02，同时还需使用与 XP 兼容的 API、CRT 和 Lua DLL。在 macOS 上，发布配置链接经过验证的静态 Lua 归档以及该 Lua 构建报告的平台库。
+在 Windows 上，使用与原打包相同的 MSVC 或 MinGW-w64 CRT 配置，并把匹配的 Lua DLL 放在可执行文件旁边（或链接匹配的静态 Lua 库）。以 XP 为目标的可执行链接在 x86 上必须保留子系统版本 5.01，在 x86_64 上必须保留 5.02；面向 Windows 2000 的目标（32 位 MinGW 配合 `--windows-version 5.0`）必须同时将操作系统版本和子系统版本保留为 5.0，并且使用兼容的 API、CRT 和 Lua 库。在 macOS 上，发布配置链接经过验证的静态 Lua 归档以及该 Lua 构建报告的平台库。
 
 == 应用链接输入
 

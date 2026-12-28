@@ -78,6 +78,9 @@ That interpreter must be the same Lua version as the library you build
 with. A 5.4 interpreter with a 5.3 library won't work.
 ====
 
+For LuaJIT 2.1, run the same commands with `luajit` instead of `lua`; see
+xref:LUAJIT.adoc[LuaJIT packaging].
+
 == Move, upgrade or remove
 
 [horizontal]

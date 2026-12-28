@@ -30,9 +30,10 @@ build/app/app                       # <2>
 <1> Build a directory bundle from your entry script.
 <2> Run it. No `lua` on the machine is required.
 
-It works with official Lua 5.1 through 5.5 on Linux, Windows (back to XP),
-macOS, FreeBSD and Android/Termux. LuaJIT 2.1 has a separate native Linux
-x86_64 and Windows/MSVC x86_64 path; see xref:docs/LUAJIT.adoc[LuaJIT packaging].
+It works with official Lua 5.1 through 5.5 and LuaJIT 2.1 (with FFI) on
+Linux, Windows (defaults to XP; 32-bit MinGW can target Windows 2000),
+macOS, FreeBSD and Android/Termux. See xref:docs/LUAJIT.adoc[LuaJIT packaging]
+for LuaJIT details.
 
 toc::[]
 
@@ -69,7 +70,8 @@ PowerShell isn't required.
 * A Lua library that matches that interpreter's version. It usually comes
   with the interpreter.
 
-Analysis works with just Lua. Only building needs the compiler.
+Static analysis on Unix works with just Lua. Building (and running on
+Windows) needs the compiler.
 ****
 
 [#usage]
@@ -186,13 +188,13 @@ executable, build on Windows; for macOS, build on a Mac.
 |===
 |System |CPU |Notes
 
-|Windows XP SP3 and later
-|x86, x86_64
-|Needs an XP-capable compiler and runtime.footnote:[A modern Visual Studio or UCRT build won't start on XP. See xref:docs/PLATFORMS-NATIVE-LIMITS.adoc[Platforms].]
+|Windows 2000 / XP
+|x86, x86_64 (XP+)
+|Needs a matching legacy compiler and runtime; `--windows-version 5.0` targets Windows 2000 on 32-bit MinGW.footnote:[A modern Visual Studio or UCRT build won't start on Windows 2000 or XP. See xref:docs/PLATFORMS-NATIVE-LIMITS.adoc[Platforms].]
 
 |Windows 7 and later
 |x86, x86_64, ARM, ARM64
-|MSVC or MinGW
+|MSVC or MinGW (ARM and ARM64 target Windows 8+)
 
 |Linux
 |x86, x86_64, ARM, ARM64
@@ -238,7 +240,7 @@ must already be built for the target system and your Lua version.
 |Common errors and how to fix them
 
 |xref:docs/PLATFORMS-NATIVE-LIMITS.adoc[Platforms]
-|Compilers per system, Windows XP, native modules, what's out of scope
+|Compilers per system, Windows 2000/XP, native modules, what's out of scope
 
 |xref:docs/BUNDLING.adoc[Bundle format]
 |What's inside a bundle and how it starts
@@ -266,6 +268,7 @@ must already be built for the target system and your Lua version.
 `luainstaller` is released under the
 link:LICENSE[GNU LGPL, version 3 or later].
 
-Every bundle includes the Lua license, the luainstaller license, and the
-generated C source, so you can pass it on as-is. Keep the `.luai/` folder
-when you redistribute. xref:docs/RELINKING.adoc[Relinking] explains why.
+Every bundle includes the Lua and LuaJIT licenses, the luainstaller license,
+and the generated C source, so you can pass it on as-is. Keep the `.luai/`
+folder (or export materials from a single file) when you redistribute.
+xref:docs/RELINKING.adoc[Relinking] explains why.

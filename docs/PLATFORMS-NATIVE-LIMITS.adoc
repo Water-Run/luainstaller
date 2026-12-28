@@ -25,14 +25,17 @@ architecture, same Lua version.
 
 To ship for Linux, Windows and macOS, build three times, once on each.
 
-`--target-os` doesn't change this. It only makes the build fail when it's
-run on the wrong kind of machine, which is handy in scripts.
+`--target-os` and `--target-arch` don't change this. They only make the
+build fail when it's run on the wrong kind of machine, which is handy in
+scripts.
 
 [#platforms-lua]
 == Lua versions
 
-Official Lua 5.1, 5.2, 5.3, 5.4 and 5.5 work. LuaJIT 2.1 is tested on native
-Linux x86_64 and Windows/MSVC x86_64. See xref:LUAJIT.adoc[LuaJIT packaging].
+Official Lua 5.1, 5.2, 5.3, 5.4 and 5.5, and LuaJIT 2.1 with FFI, are
+supported. CI tests LuaJIT 2.1 on native Linux x86_64 and Windows/MSVC
+x86_64; other platforms with a matching LuaJIT build use the same backend.
+See xref:LUAJIT.adoc[LuaJIT packaging].
 
 The interpreter running `luainstaller` decides the version. The Lua
 library and every C module you bundle must be that same version.
@@ -42,54 +45,67 @@ the versions line up.
 [#platforms-toolchains]
 == What each system needs
 
-The table below describes official Lua builds.
-
 [cols="1,2,2",options="header"]
 |===
 |System |Compiler |Lua runtime in the bundle
 
 |Linux, FreeBSD, other Unix
 |`cc`, `gcc` or `clang`
-|shared `liblua` copied into the bundle, or static `liblua.a`
+|shared `liblua` / `libluajit` copied into the bundle, or a static archive
 
 |macOS
 |Xcode Command Line Tools
-|static `liblua.a` preferred; a dylib also works
+|static archive preferred; a dylib also works
 
 |Windows
 |MSVC or MinGW-w64
-|`lua5x.dll` next to the executable, or a static Lua library for direct startup
+|`lua5x.dll` next to the executable, or a static Lua library (direct startup, or directory bundles without C modules)
 
 |Android (Termux)
 |`clang` from Termux
 |shared or static, as on Linux
 |===
 
-Lua headers aren't needed. If the library isn't found automatically, pass
-`--lua-prefix /path/to/lua` (or set `LUAI_LUA_PREFIX`). An explicit prefix
-is used as given; `luainstaller` won't quietly fall back to another Lua it
-finds.
+Lua headers aren't needed for ordinary builds (supply them only when
+compiling a C source with `--static-module`). If the library isn't found
+automatically, pass `--lua-prefix /path/to/lua` (or set `LUAI_LUA_PREFIX`).
+An explicit prefix is used as given; `luainstaller` won't quietly fall back
+to another Lua it finds.
 
 [#platforms-windows]
-== Windows, including XP
+== Windows, including 2000 and XP
 
 MSVC builds link the C runtime statically, so the result doesn't need the
 Visual C++ Redistributable.
 
-x86 and x86_64 executables are built against the Windows XP API by
-default. That only helps if the rest of the toolchain supports XP too:
+By default, x86 and x86_64 executables target the Windows XP API
+(`_WIN32_WINNT=0x0501`, PE subsystem 5.01 on x86 and 5.02 on x86_64).
+With 32-bit MinGW, `--windows-version 5.0` targets Windows 2000 by setting
+both the PE OS and subsystem versions to 5.0 and checking that generated
+launcher and export code doesn't add post-2000 static imports; material
+export (`--luainstaller-extract`) resolves SDDL APIs lazily so normal
+startup doesn't require them. See
+xref:USAGE.adoc#usage-windows-app[Windows desktop applications] for an
+example.
+
+Targeting Windows 2000 or XP only helps if the rest of the toolchain
+supports it too:
 
 [%interactive]
-* [ ] a compiler and C runtime that target XP (an XP-capable MSVC toolset,
-      or a MinGW runtime that runs on XP)
-* [ ] a `lua5x.dll` built with that same toolchain
+* [ ] a compiler and C runtime that target that Windows version (an
+      MSVCRT-based 32-bit MinGW toolchain for Windows 2000/XP, or an
+      XP-capable MSVC toolset for XP)
+* [ ] a matching Lua library (`lua5x.dll` or static archive) and any
+      static C modules built with that same toolchain
 * [ ] the compiler available in the command prompt used for installation
       and packaging
 
 Installation, packaging and the generated programs don't need PowerShell.
 
 WARNING: A current Visual Studio or UCRT build compiles without complaint
-and still won't start on XP.
+and still won't start on Windows 2000 or XP. PE version fields alone don't
+guarantee runtime compatibility; test on the target system with the
+intended runtime and system libraries.
 
 To build *on* XP, start from the compiler's own command prompt, set
 `LUAI_CC` if the compiler isn't detected, and usually pass `--lua-prefix`.
@@ -108,11 +124,11 @@ Other notes:
 
 * ARM and ARM64 target Windows 8 and later, since Windows on ARM didn't
   exist before that.
-* File paths use the system code page. On XP, plain ASCII paths are the
-  safest choice.
+* File paths use the system code page. On Windows 2000 and XP, plain ASCII
+  paths are the safest choice.
 * The extracting single-file form ties the program to its launcher, so killing one
-  ends the other. On XP this uses a small helper process instead of a Job
-  Object feature XP lacks.
+  ends the other. On Windows 2000 and XP, this falls back to a small helper
+  process when the Job Object kill-on-close flag isn't supported.
 
 [#platforms-unix]
 == Linux, macOS and the rest
@@ -140,7 +156,9 @@ doesn't rebuild it, and doesn't copy the system libraries it links to.
 
 On Linux and macOS, builds warn about external libraries, including
 transitive dependencies. Windows builds report that DLL dependencies
-weren't checked. These warnings don't stop the build.
+weren't checked for ordinary C modules (when `--shared-library` is used,
+direct PE imports are checked and non-system DLLs are reported).
+These warnings don't stop the build.
 
 Install the libraries on the target machine or link the module's
 dependencies statically. See
@@ -157,12 +175,12 @@ listed may still work.
 |===
 |System |CPU |Tested
 
-|Linux |x86_64 |every change, all five Lua versions
-|Linux |x86 |every change
-|Windows (MSVC) |x86_64 |every change, all five Lua versions
-|Windows XP API |x86, x86_64 |every change, by compiling and inspecting the executables
-|Linux |ARM64 |on real hardware, before releases
-|macOS |ARM64 |on real hardware, before releases
+|Linux |x86_64 |every change: official Lua 5.1–5.5, LuaJIT 2.1, and headerless Fedora
+|Linux |x86 |every change (official Lua 5.4)
+|Windows (MSVC) |x86_64 |every change: official Lua 5.1–5.5 and LuaJIT 2.1
+|Windows 2000 / XP API |x86, x86_64 |every change for XP (MinGW compile and PE inspection); PE 5.0 headers and imports checked on x86 MinGW
+|Linux |ARM64 |on real hardware, occasionally
+|macOS |ARM64 |on real hardware, occasionally
 |FreeBSD |x86_64 |on real hardware, occasionally
 |Android (Termux) |ARM64 |on a real phone, occasionally
 |===

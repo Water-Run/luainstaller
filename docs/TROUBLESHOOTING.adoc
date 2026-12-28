@@ -160,10 +160,11 @@ with a message saying so. To keep a 32-bit compiler for the program, set
 `LUAI_HOST_CC` to a 64-bit compiler; `luainstaller` uses it only for its own
 helper. The `lua.exe` must use a Lua DLL or export the Lua C API.
 
-Windows XP::
-Use a compiler and C runtime that support XP. A modern Visual Studio
-build won't start there even though it compiles fine. Run from the
-compiler's own prompt.
+Windows 2000 / XP::
+Use a compiler and C runtime that support that Windows version (for
+Windows 2000, use 32-bit MinGW with `--windows-version 5.0`). A modern
+Visual Studio or UCRT build won't start there even though it compiles fine.
+Run from the compiler's own prompt.
 
 FreeBSD::
 Don't add `-ldl`; it's Linux-only.

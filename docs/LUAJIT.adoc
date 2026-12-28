@@ -7,9 +7,11 @@ endif::[]
 
 xref:../README.adoc#documentation-index[Back to documentation index]
 
-Use LuaJIT 2.1 with FFI enabled. LuaJIT packaging is tested on native Linux
-x86_64 and Windows x86_64 with MSVC. The generated program carries its
-LuaJIT runtime; the target machine doesn't need LuaJIT installed.
+Use LuaJIT 2.1 with FFI enabled. It uses the same native backend as official
+Lua; CI tests LuaJIT 2.1 on native Linux x86_64 (`default`, `lua52compat`,
+`nogc64`) and Windows/MSVC x86_64 (`default`, `lua52compat`). The generated
+program carries its LuaJIT runtime; the target machine doesn't need LuaJIT
+installed.
 
 [#luajit-install]
 == Choose LuaJIT
@@ -76,9 +78,12 @@ build warnings and test on a clean target.
 [#luajit-onefile]
 == Single-file programs
 
-Code using built-in FFI and `ffi.C` can use `--file-mode no-extract` when a
-matching static LuaJIT library is available. C modules and declared external
-FFI libraries need files on disk, so `auto` selects `extract` for them.
+Code using built-in FFI, `ffi.C`, statically linked modules
+(`--static-module`) and Windows resources can use `--file-mode no-extract`
+when a matching static LuaJIT library is available (such as `libluajit-5.1.a`
+or `lua51-static.lib`). Dynamic C modules, declared external FFI libraries,
+data files and private shared libraries need files on disk, so `auto` selects
+`extract` for them.
 
 The application controls JIT compilation with `jit.on()` and `jit.off()`.
 Both settings work inside the packaged program.

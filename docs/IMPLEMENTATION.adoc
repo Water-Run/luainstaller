@@ -44,8 +44,8 @@ discovery.
 |===
 |File |Role
 
-|`cli.lua`
-|Two CLI grammars
+|`cli.lua` / `cli_present.lua`
+|Two CLI grammars, formatting, color, progress and JSON rendering
 
 |`init.lua`
 |Options, plan, manifest, dispatch
@@ -56,8 +56,14 @@ discovery.
 |`discovery.lua`
 |static / runtime / manual
 
-|`manifest.lua`
-|Path mapping, hashes, collisions
+|`application.lua` / `native_build.lua` / `compression.lua`
+|Plugins, data, static/shared inputs, Windows resources and optional zlib storage
+
+|`moon.lua`
+|Optional MoonScript preprocessing and source mapping
+
+|`manifest.lua` / `distribution_files.lua`
+|Path mapping, hashes, collisions and embedded notices/relinking docs
 
 |`cgen.lua` / `runtime.lua`
 |Embedded payload (keep in sync)
@@ -69,21 +75,21 @@ discovery.
 |Directory transaction and compile
 
 |`onefile.lua`
-|Extractor and cached launch
+|Extractor, direct-start export and cached launch
 
-|`fs` / `hash` / `path` / `process` / `result`
-|I/O, SHA-256, paths, commands, errors
+|`fs` / `hash` / `path` / `process` / `result` / `lock_owner`
+|I/O, SHA-256, paths, commands, errors and lock ownership
 
 |`posix_host.lua` / `host/posix_host.c`
 |Bounded subprocess supervision and output-parent identity checks
 
 |`windows_host.lua` / `windows_fs.lua` / `host/windows_host.c`
 |XP-compatible Win32 process and filesystem operations; a compiler-built
-Lua module binds the running official Lua DLL API without installed Lua headers.
+Lua module binds the running Lua or LuaJIT C API without installed Lua headers.
 `tools/generate-windows-host-source.lua` synchronizes the embedded C source.
 
-|`platform` / `compat` / `toolchain`
-|Host, compatibility, toolchain
+|`platform` / `compat` / `toolchain` / `lua_abi` / `native_profile` / `binary_info`
+|Host, runtime identity, library policy, PE/archive checks and toolchain
 
 |`logger.lua`
 |Logs under `~/.luainstaller`
@@ -224,7 +230,7 @@ metacharacters.
 == Before changing code
 
 . Add a test that fails on the old behavior.
-. Run the four local suites and the syntax checks.
+. Run the local suites and the syntax checks.
 . Review generated C when launcher or extractor changes.
 . Run affected multi-version and multi-platform gates.
 . Update docs when public behavior changes.

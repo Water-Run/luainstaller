@@ -6,14 +6,17 @@
 
 xref:../README.adoc#documentation-index[Back to documentation index]
 
-Required release evidence comes from the GitHub Actions workflow: native
-Linux x86_64, a native 32-bit Lua, compiler, library, and artifact path
-on Linux, and native Windows x86_64 with MSVC and the Windows SDK.
-GitHub-hosted runners are accepted.
+Required release evidence comes from GitHub Actions: native Linux x86_64
+and Windows x86_64 with MSVC and the Windows SDK across all five official
+Lua versions, native Linux x86, the Fedora headerless runtime job, and the
+independent pinned LuaJIT 2.1 workflow on Linux x86_64 and Windows/MSVC
+x86_64. GitHub-hosted runners are accepted.
 
 Strict i686 and x86_64 MinGW compilation, PE dependency and API
 inspection, and the legacy Job Object watchdog contract check the
-generated Windows XP surface. These checks do not substitute for the Windows MSVC job.
+generated Windows XP surface, while `test/static_windows_image.lua` and
+native x86 MinGW `test/compact_onefile.lua` verify Windows 2000 PE 5.0
+headers and imports. These checks do not substitute for the Windows MSVC job.
 Native FreeBSD, Android and Termux, Linux ARM64, and
 macOS runs broaden physical-host evidence.
 
@@ -459,9 +462,10 @@ forms, checks relinking and verifies native dependency warnings.
 |===
 
 Supplemental compatibility targets include Debian and Rocky Linux
-x86_64, Ubuntu ARM64, macOS ARM64, FreeBSD x86_64, physical Windows XP,
-and Android and Termux. Their retained logs are useful additional
-evidence but do not replace the required CI jobs and are not release prerequisites.
+x86_64, Ubuntu ARM64, macOS ARM64, FreeBSD x86_64, legacy Windows
+(2000, XP, Server 2008), and Android and Termux. Their retained logs are
+useful additional evidence but do not replace the required CI jobs and are
+not release prerequisites.
 
 [#testing-orchestration]
 == Orchestration (maintainers)
@@ -568,8 +572,9 @@ source, configuration, suite exits and final `PASS` before accepting a run.
 == Release checklist
 
 . rockspec lint and isolated install
-. Green `local-suites`, five-entry Linux matrix, five-entry Windows and
-  MSVC matrix, and native Linux x86 job in GitHub Actions
+. Green `local-suites`, `headerless-runtime`, five-entry Linux matrix,
+  five-entry Windows and MSVC matrix, native Linux x86 job, and the
+  five-entry LuaJIT workflow in GitHub Actions
 . Production sources parse on all five pinned versions
 . Every required local suite above, without required skips
 . Directory and single-file runs with `PATH` set to a private empty directory,

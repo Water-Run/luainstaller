@@ -36,10 +36,12 @@ app/
     │   └── lfs.so
     ├── licenses/
     │   ├── Lua-MIT.txt
+    │   ├── LuaJIT-MIT.txt
     │   ├── LGPL-3.0-or-later.txt
     │   └── GPL-3.0-or-later.txt
     └── build/                   <5>
         ├── launcher.c
+        ├── lua_min.h
         ├── generate-onefile-payload.lua
         └── RELINKING.adoc
 ----
@@ -149,10 +151,12 @@ need that.
 [#bundling-licenses]
 == Licenses inside the bundle
 
-Every bundle carries the Lua license (`Lua-MIT.txt`), the luainstaller
-license (LGPL, plus the GPL text it builds on), `THIRD_PARTY_NOTICES.md`,
-and the generated C source in `.luai/build/`. The extracting format includes `extractor.c`; direct startup includes
-`no-extract.c` and the material exporter source. Both provide a payload rebuild script.
+Every bundle carries the Lua and LuaJIT licenses (`Lua-MIT.txt`,
+`LuaJIT-MIT.txt`), the luainstaller license (LGPL, plus the GPL text it
+builds on), `THIRD_PARTY_NOTICES.md`, and the generated C source in
+`.luai/build/`. The extracting format includes `extractor.c`; direct startup
+includes `no-extract.c` and the material exporter source. Both provide a
+payload rebuild script.
 
 Keep all of it when you pass the program on. Your own dependencies may
 need additional notices. xref:RELINKING.adoc[Relinking] explains what the

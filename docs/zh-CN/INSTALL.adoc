@@ -71,6 +71,9 @@ luai -v
 5.4 解释器配上 5.3 的库无法工作。
 ====
 
+使用 LuaJIT 2.1 时，用 `luajit` 代替 `lua` 执行相同命令；参见
+xref:LUAJIT.adoc[LuaJIT 打包]。
+
 == 移动、升级或移除
 
 [horizontal]

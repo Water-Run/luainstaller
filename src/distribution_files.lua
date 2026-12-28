@@ -1127,11 +1127,13 @@ cc -std=c99 -Wall -Wextra \
 ----
 
 On Windows, use the same MSVC or MinGW-w64 CRT profile as the original
-bundle and place the matching Lua DLL beside the executable. XP-targeted
-executable links must retain subsystem 5.01 on x86 or 5.02 on x86_64 in
-addition to using XP-compatible APIs, CRT, and Lua DLL. On macOS, the
-release profile links the verified static Lua archive and the platform
-libraries reported by that Lua build.
+bundle and place the matching Lua DLL beside the executable (or link the
+matching static Lua archive). XP-targeted executable links must retain
+subsystem 5.01 on x86 or 5.02 on x86_64; Windows 2000 targets
+(`--windows-version 5.0` on x86 MinGW) must retain both OS and subsystem
+versions at 5.0, in addition to using compatible APIs, CRT, and Lua library.
+On macOS, the release profile links the verified static Lua archive and the
+platform libraries reported by that Lua build.
 
 == Application link inputs
 

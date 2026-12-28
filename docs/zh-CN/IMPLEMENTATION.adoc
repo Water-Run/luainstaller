@@ -43,8 +43,8 @@ CLI / Lua API
 |===
 |文件 |职责
 
-|`cli.lua`
-|两套 CLI 语法
+|`cli.lua` / `cli_present.lua`
+|两套 CLI 语法、排版、色彩、进度与 JSON 输出
 
 |`init.lua`
 |选项、计划、清单、分发
@@ -55,8 +55,14 @@ CLI / Lua API
 |`discovery.lua`
 |静态 / 运行时 / 手动
 
-|`manifest.lua`
-|路径映射、哈希、冲突
+|`application.lua` / `native_build.lua` / `compression.lua`
+|插件、数据、静态/共享输入、Windows 资源与可选 zlib 存储
+
+|`moon.lua`
+|可选 MoonScript 预处理与源码映射
+
+|`manifest.lua` / `distribution_files.lua`
+|路径映射、哈希、冲突与内嵌声明/重链接文档
 
 |`cgen.lua` / `runtime.lua`
 |内嵌 payload（保持同步）
@@ -68,21 +74,21 @@ CLI / Lua API
 |目录事务与编译
 
 |`onefile.lua`
-|解包器与缓存启动
+|解包器、免解包导出与缓存启动
 
-|`fs` / `hash` / `path` / `process` / `result`
-|I/O、SHA-256、路径、命令、错误
+|`fs` / `hash` / `path` / `process` / `result` / `lock_owner`
+|I/O、SHA-256、路径、命令、错误与锁归属
 
 |`posix_host.lua` / `host/posix_host.c`
 |有界子进程监督与输出祖先身份检查
 
 |`windows_host.lua` / `windows_fs.lua` / `host/windows_host.c`
-|兼容 XP 的 Win32 进程与文件操作；由编译器生成的 Lua 模块连接当前官方
-Lua DLL 的 API，不需要安装 Lua 头文件。
+|兼容 XP 的 Win32 进程与文件操作；由编译器生成的 Lua 模块连接当前 Lua 或
+LuaJIT 运行时的 C API，不需要安装 Lua 头文件。
 `tools/generate-windows-host-source.lua` 同步内嵌 C 源码。
 
-|`platform` / `compat` / `toolchain`
-|宿主机、兼容性、工具链
+|`platform` / `compat` / `toolchain` / `lua_abi` / `native_profile` / `binary_info`
+|宿主机、运行时身份、库策略、PE/归档检查与工具链
 
 |`logger.lua`
 |在 `~/.luainstaller` 下记录日志
@@ -186,7 +192,7 @@ shell 命令中的每个路径都要加引号。拒绝编译器标志中的危�
 == 改动代码之前
 
 . 添加一个在旧行为下会失败的测试。
-. 运行四个本地套件和语法检查。
+. 运行本地套件和语法检查。
 . 启动器或解包器变更时审查生成的 C 代码。
 . 运行受影响的多版本和多平台门禁。
 . 公开行为变更时更新文档。

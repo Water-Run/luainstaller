@@ -23,13 +23,14 @@ toc::[]
 
 要发布 Linux、Windows 和 macOS 版本，就构建三次，每个平台上各一次。
 
-`--target-os` 改变不了这一点。它只是让构建在错误的机器类型上运行时失败，这在脚本里很有用。
+`--target-os` 和 `--target-arch` 改变不了这一点。它们只是让构建在错误的机器类型上运行时失败，这在脚本里很有用。
 
 [#platforms-lua]
 == Lua 版本
 
-支持官方 Lua 5.1、5.2、5.3、5.4 和 5.5。LuaJIT 2.1 在原生 Linux x86_64
-与 Windows/MSVC x86_64 环境中测试，参见 xref:LUAJIT.adoc[LuaJIT 打包]。
+支持官方 Lua 5.1、5.2、5.3、5.4、5.5 以及启用了 FFI 的 LuaJIT 2.1。
+CI 在原生 Linux x86_64 与 Windows/MSVC x86_64 环境中测试 LuaJIT 2.1；
+其他有匹配 LuaJIT 构建的平台共用同一套后端。参见 xref:LUAJIT.adoc[LuaJIT 打包]。
 
 运行 `luainstaller` 的解释器决定版本。Lua 库以及你打包的每个 C 模块
 都必须是同一个版本。构建结束前，新的可执行文件会被启动一次，以确认各版本一致。
@@ -37,48 +38,56 @@ toc::[]
 [#platforms-toolchains]
 == 各系统需要什么
 
-下表描述官方 Lua 的构建环境。
-
 [cols="1,2,2",options="header"]
 |===
 |系统 |编译器 |打包中的 Lua 运行时
 
 |Linux、FreeBSD、其他 Unix
 |`cc`、`gcc` 或 `clang`
-|把共享的 `liblua` 复制进打包，或使用静态的 `liblua.a`
+|把共享的 `liblua` / `libluajit` 复制进打包，或使用静态库
 
 |macOS
 |Xcode Command Line Tools
-|首选静态的 `liblua.a`；dylib 也可以
+|首选静态库；dylib 也可以
 
 |Windows
 |MSVC 或 MinGW-w64
-|可执行文件旁边的 `lua5x.dll`，或直接启动使用的静态 Lua 库
+|可执行文件旁边的 `lua5x.dll`，或静态 Lua 库（用于直接启动，以及不含 C 模块的目录打包）
 
 |Android（Termux）
 |Termux 的 `clang`
 |共享或静态，与 Linux 相同
 |===
 
-构建不需要 Lua 头文件。如果没有自动找到库，请传入
-`--lua-prefix /path/to/lua`（或设置 `LUAI_LUA_PREFIX`）。显式给出的前缀
-会按原样使用；`luainstaller` 不会悄悄回退到它找到的另一个 Lua。
+普通构建不需要 Lua 头文件（仅在用 `--static-module` 编译 C 源文件时需要）。
+如果没有自动找到库，请传入 `--lua-prefix /path/to/lua`（或设置
+`LUAI_LUA_PREFIX`）。显式给出的前缀会按原样使用；`luainstaller` 不会悄悄回退到它找到的另一个 Lua。
 
 [#platforms-windows]
-== Windows（包括 XP）
+== Windows（包括 2000 和 XP）
 
 MSVC 构建静态链接 C 运行时，因此产物不需要 Visual C++ Redistributable。
 
-x86 和 x86_64 可执行文件默认针对 Windows XP API 构建。但只有工具链的其余部分也支持 XP 时才有意义：
+x86 和 x86_64 可执行文件默认针对 Windows XP API 构建（`_WIN32_WINNT=0x0501`，
+x86 子系统版本 5.01，x86_64 为 5.02）。使用 32 位 MinGW 时，
+`--windows-version 5.0` 面向 Windows 2000：它将 PE 头的操作系统版本和子系统版本
+都设为 5.0，并检查生成的启动器和导出代码不引入 Windows 2000 之后的静态导入；
+材料导出（`--luainstaller-extract`）延迟解析 SDDL 接口，不影响正常启动。
+示例见 xref:USAGE.adoc#usage-windows-app[Windows 桌面应用]。
+
+面向 Windows 2000 或 XP 构建时，工具链的其余部分也需要匹配：
 
 [%interactive]
-* [ ] 面向 XP 的编译器和 C 运行时（支持 XP 的 MSVC 工具集，或能在 XP 上运行的 MinGW 运行时）
-* [ ] 用同一工具链构建的 `lua5x.dll`
+* [ ] 面向目标 Windows 版本的编译器和 C 运行时（如面向 Windows 2000/XP 的
+      MSVCRT 32 位 MinGW 工具链，或支持 XP 的 MSVC 工具集）
+* [ ] 用同一工具链构建的 Lua 库（`lua5x.dll` 或静态库）以及静态 C 模块
 * [ ] 安装和打包所用的命令提示符能找到编译器
 
 安装、打包和生成的程序都不需要 PowerShell。
 
-WARNING: 用当前的 Visual Studio 或 UCRT 构建可以顺利编译，但在 XP 上仍然无法启动。
+WARNING: 用当前的 Visual Studio 或 UCRT 构建可以顺利编译，但在 Windows 2000
+或 XP 上仍然无法启动。仅靠 PE 版本字段也不能证明程序可运行；请使用目标运行库
+和系统库在目标系统上实测。
 
 要在 XP *上*构建，请从编译器自带的命令提示符启动；如果编译器没有被检测到，就设置 `LUAI_CC`；通常还需要传入 `--lua-prefix`。
 
@@ -92,8 +101,10 @@ WARNING: 用当前的 Visual Studio 或 UCRT 构建可以顺利编译，但在 X
 其他注意事项：
 
 * ARM 和 ARM64 面向 Windows 8 及更高版本，因为在那之前还不存在 Windows on ARM。
-* 文件路径使用系统代码页。在 XP 上，纯 ASCII 路径是最安全的选择。
-* 解包单文件形式把程序和它的启动器绑在一起，杀死其中一个，另一个也会结束。在 XP 上，这里使用一个小型辅助进程，而不是 XP 所缺少的 Job Object 功能。
+* 文件路径使用系统代码页。在 Windows 2000 和 XP 上，纯 ASCII 路径是最安全的选择。
+* 解包单文件形式把程序和它的启动器绑在一起，杀死其中一个，另一个也会结束。
+  在 Windows 2000 和 XP 上，当系统不支持 Job Object 的关闭即终止标志时，
+  会改用小型辅助进程。
 
 [#platforms-unix]
 == Linux、macOS 及其他
@@ -117,7 +128,8 @@ Android（Termux）::
 C 模块按 `package.cpath` 找到它的样子原样复制。`luainstaller` 不会重新构建它，也不会复制它链接的系统库。
 
 在 Linux 和 macOS 上，构建会提示外部库依赖，包括传递依赖。
-Windows 构建会说明 DLL 依赖未检查。这些告警不会阻止构建。
+Windows 构建对普通 C 模块会说明 DLL 依赖未检查（使用 `--shared-library`
+时会检查直接 PE 导入并报告非系统 DLL）。这些告警不会阻止构建。
 
 请在目标机器上安装所需的库，或将模块的依赖静态链接。参见
 xref:TROUBLESHOOTING.adoc#troubleshooting-native-dependencies[依赖告警]。
@@ -131,12 +143,12 @@ xref:TROUBLESHOOTING.adoc#troubleshooting-native-dependencies[依赖告警]。
 |===
 |系统 |CPU |测试情况
 
-|Linux |x86_64 |每次改动，全部五个 Lua 版本
-|Linux |x86 |每次改动
-|Windows（MSVC） |x86_64 |每次改动，全部五个 Lua 版本
-|Windows XP API |x86、x86_64 |每次改动，通过编译并检查可执行文件
-|Linux |ARM64 |发布前在真实硬件上
-|macOS |ARM64 |发布前在真实硬件上
+|Linux |x86_64 |每次改动：官方 Lua 5.1–5.5、LuaJIT 2.1 与无头文件 Fedora
+|Linux |x86 |每次改动（官方 Lua 5.4）
+|Windows（MSVC） |x86_64 |每次改动：官方 Lua 5.1–5.5 与 LuaJIT 2.1
+|Windows 2000 / XP API |x86、x86_64 |每次改动验证 XP（MinGW 编译与 PE 检查）；x86 MinGW 检查 PE 5.0 版本与导入
+|Linux |ARM64 |偶尔在真实硬件上
+|macOS |ARM64 |偶尔在真实硬件上
 |FreeBSD |x86_64 |偶尔在真实硬件上
 |Android（Termux） |ARM64 |偶尔在真机上
 |===

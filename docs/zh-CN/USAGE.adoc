@@ -199,7 +199,8 @@ print(result.executable)
 == Windows 桌面应用
 
 选择相互匹配的解释器、编译器和 Lua 库。多个 C 源文件先编成静态库。
-本例使用 32 位 MinGW、静态 Lua 和 zlib，模块导出 `luaopen_yaca_native`。准备好资源和库后，在应用根目录运行。
+本例取自面向 Windows 2000 的 `yaca`：使用 32 位 MinGW、静态 Lua 和 zlib，
+模块导出 `luaopen_yaca_native`。准备好资源和库后，在应用根目录运行。
 
 [source,bat]
 ----
@@ -222,9 +223,11 @@ GUI 程序的 `arg` 和 `...` 默认接收 UTF-8 参数。启动错误写入重�
 没有可写的错误流时会弹出对话框。控制台程序默认使用系统代码页。
 用 `--windows-utf8-args` 或 `--no-windows-utf8-args` 切换。这个选项不改变 Lua 打开文件名的方式。
 
-用 32 位 MinGW 构建时，`--windows-version 5.0` 将 PE 头的操作系统版本和子系统版本都设为 5.0。
-Windows API 宏仍为 0x0501。请在目标环境中验证运行库和系统依赖。
-`--gc-sections` 让链接器丢弃未使用的节。编译静态库时为函数和数据分别生成独立的节，效果更好。
+用 32 位 MinGW 构建时，`--windows-version 5.0` 面向 Windows 2000：
+它将 PE 头的操作系统版本和子系统版本都设为 5.0，并检查生成代码不引入
+Windows 2000 之后的静态导入。Windows API 宏仍为 0x0501，请在目标环境中
+验证运行库和系统依赖。`--gc-sections` 让链接器丢弃未使用的节（POSIX 和
+Windows 均可用）；编译静态库时为函数和数据分别生成独立的节，效果更好。
 
 [cols="2,3",options="header"]
 |===
@@ -284,6 +287,9 @@ API 中设置 `moon_detect = false`。
 
 [#usage-options]
 == 全部选项
+
+插件、数据文件、压缩、MoonScript 和 Windows 应用的专用选项见上文对应小节，
+限额选项见下文。
 
 .输出
 [horizontal]
